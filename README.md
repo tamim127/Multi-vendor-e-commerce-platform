@@ -35,7 +35,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-Open http://localhost:3000.
+
 
 ## Scripts
 

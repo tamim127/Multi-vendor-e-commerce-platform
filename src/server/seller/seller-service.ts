@@ -1,3 +1,5 @@
+import type { DbRow } from '@/server/db/client';
+import type { CurrencyCode } from '@/lib/i18n/types';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { dbQuery, getDbPool, withTransaction } from '@/server/db/client';
@@ -5,10 +7,10 @@ import { adjustSellerOfferStock } from '@/server/commerce/inventory-service';
 import { transitionSellerPackageLifecycle, type PackageLifecycleStatus } from '@/server/commerce/order-lifecycle';
 import { visibleProductSql } from '@/server/catalog/visibility';
 import { createMoney } from '@/domains/catalog/utils/money';
-import { NotFoundError, ValidationError } from '@/server/security/http';
+import { AppError, ConflictError, NotFoundError, ValidationError } from '@/server/security/http';
 
-export async function getSellerProfile(sellerId: string, pool?: pg.Pool): Promise<Record<string, any>> {
-  const res = await dbQuery<any>('SELECT * FROM sellers WHERE id = $1 LIMIT 1;', [sellerId], pool);
+export async function getSellerProfile(sellerId: string, pool?: pg.Pool): Promise<Record<string, DbRow>> {
+  const res = await dbQuery<DbRow>('SELECT * FROM sellers WHERE id = $1 LIMIT 1;', [sellerId], pool);
   if (res.rows.length === 0) {
     throw new NotFoundError('Seller store not found.');
   }
@@ -42,7 +44,7 @@ export async function updateSellerProfile(
   actorId: string,
   input: { name?: string; tagline?: string; description?: string; contactPhone?: string; logoUrl?: string; bannerUrl?: string },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return await withTransaction(
     async (client) => {
       const existing = await client.query('SELECT * FROM sellers WHERE id = $1 FOR UPDATE;', [sellerId]);
@@ -92,8 +94,17 @@ export async function submitSellerOnboardingApplication(
     contactEmail: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
-  return await withTransaction(
+): Promise<Record<string, DbRow>> {
+  const policy = await dbQuery<{ allow_seller_registrations: boolean }>(
+    "SELECT allow_seller_registrations FROM platform_settings WHERE id = 'default';",
+    [],
+    pool
+  );
+  if (policy.rows[0] && !policy.rows[0].allow_seller_registrations) {
+    throw new AppError('Seller registration is currently closed.', 403, 'REGISTRATIONS_CLOSED');
+  }
+
+  return await asConflict('A store with this name, address or email already exists.', () => withTransaction(
     async (client) => {
       const sellerId = `seller-${input.storeSlug.toLowerCase().replace(/[^a-z0-9-]/g, '-')}-${crypto.randomUUID().slice(0, 4)}`;
       const appId = `app-${crypto.randomUUID().slice(0, 12)}`;
@@ -149,14 +160,24 @@ export async function submitSellerOnboardingApplication(
     },
     undefined,
     pool
-  );
+  ));
+}
+
+/** Turns a unique-constraint violation into a 409 instead of a server error. */
+async function asConflict<T>(message: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') throw new ConflictError(message);
+    throw err;
+  }
 }
 
 /**
  * Lists all product offers strictly owned by the seller.
  */
-export async function listSellerOffers(sellerId: string, pool?: pg.Pool): Promise<Array<Record<string, any>>> {
-  const res = await dbQuery<any>(
+export async function listSellerOffers(sellerId: string, pool?: pg.Pool): Promise<Array<Record<string, DbRow>>> {
+  const res = await dbQuery<DbRow>(
     `SELECT so.*, p.title_en, p.slug AS product_slug, p.primary_image_url, p.moderation_status
      FROM seller_offers so
      JOIN products p ON p.id = so.product_id
@@ -174,9 +195,9 @@ export async function listSellerOffers(sellerId: string, pool?: pg.Pool): Promis
     title: r.title_en,
     slug: r.product_slug,
     thumbnail: r.primary_image_url || '',
-    price: createMoney(Number(r.price_minor), (r.currency || 'USD') as any),
+    price: createMoney(Number(r.price_minor), (r.currency || 'USD') as CurrencyCode),
     compareAtPrice: r.compare_at_price_minor
-      ? createMoney(Number(r.compare_at_price_minor), (r.currency || 'USD') as any)
+      ? createMoney(Number(r.compare_at_price_minor), (r.currency || 'USD') as CurrencyCode)
       : undefined,
     inventory: {
       state: r.inventory_state,
@@ -205,12 +226,17 @@ export async function createSellerOfferListing(
     currency?: string;
     stockQuantity: number;
     categoryId?: string;
+    brandId?: string;
     description?: string;
     imageUrl?: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
-  return await withTransaction(
+): Promise<Record<string, DbRow>> {
+  if (input.compareAtPriceMinor && input.compareAtPriceMinor < input.priceMinor) {
+    throw new ValidationError('The compare-at price cannot be lower than the price.');
+  }
+
+  return await asConflict('You already have a listing with this product or SKU.', () => withTransaction(
     async (client) => {
       let productId = input.productId;
       if (productId) {
@@ -232,7 +258,9 @@ export async function createSellerOfferListing(
             : 'SELECT id FROM categories LIMIT 1;',
           input.categoryId ? [input.categoryId] : []
         );
-        const brandRes = await client.query<{ id: string }>('SELECT id FROM brands LIMIT 1;');
+        const brandRes = await client.query<{ id: string }>('SELECT id FROM brands WHERE id = $1;', [
+          input.brandId || 'brand-unbranded',
+        ]);
 
         if (catRes.rows.length === 0 || brandRes.rows.length === 0) {
           throw new ValidationError('Catalog reference categories/brands must exist before creating listings.');
@@ -291,6 +319,52 @@ export async function createSellerOfferListing(
     },
     undefined,
     pool
+  ));
+}
+
+/** Price edits on the seller's own offer. Carts always charge the current price. */
+export async function updateSellerOfferPrice(
+  sellerId: string,
+  actorId: string,
+  offerId: string,
+  input: { priceMinor?: number; compareAtPriceMinor?: number | null },
+  pool?: pg.Pool
+): Promise<Record<string, DbRow>> {
+  return withTransaction(
+    async (client) => {
+      const res = await client.query(
+        'SELECT price_minor, compare_at_price_minor FROM seller_offers WHERE id = $1 AND seller_id = $2 FOR UPDATE;',
+        [offerId, sellerId]
+      );
+      const cur = res.rows[0];
+      if (!cur) throw new NotFoundError('Listing not found.');
+
+      const price = input.priceMinor ?? Number(cur.price_minor);
+      const compareAt =
+        input.compareAtPriceMinor !== undefined ? input.compareAtPriceMinor : cur.compare_at_price_minor;
+      if (compareAt !== null && compareAt < price) {
+        throw new ValidationError('The compare-at price cannot be lower than the price.');
+      }
+
+      const updated = await client.query(
+        `UPDATE seller_offers SET price_minor = $2, compare_at_price_minor = $3, updated_at = NOW()
+         WHERE id = $1 RETURNING *;`,
+        [offerId, price, compareAt]
+      );
+      await client.query(
+        `INSERT INTO audit_logs (id, actor_id, actor_name, actor_role, action, target_type, target_id, metadata, outcome)
+         VALUES ($1, $2, $2, 'seller', 'OFFER_PRICE_UPDATED', 'seller_offer', $3, $4, 'success');`,
+        [
+          `aud-${crypto.randomUUID().slice(0, 12)}`,
+          actorId,
+          offerId,
+          JSON.stringify({ from: cur.price_minor, to: price }),
+        ]
+      );
+      return updated.rows[0];
+    },
+    undefined,
+    pool
   );
 }
 
@@ -298,10 +372,10 @@ export async function listSellerPackages(
   sellerId: string,
   filters?: { status?: string; q?: string },
   pool?: pg.Pool
-): Promise<Array<Record<string, any>>> {
+): Promise<Array<Record<string, DbRow>>> {
   const targetPool = pool || getDbPool();
   const conditions = ['sp.seller_id = $1'];
-  const values: any[] = [sellerId];
+  const values: unknown[] = [sellerId];
   let idx = 2;
 
   if (filters?.status && filters.status !== 'all') {
@@ -313,11 +387,10 @@ export async function listSellerPackages(
   if (filters?.q) {
     conditions.push(`(sp.order_id ILIKE $${idx} OR sp.id ILIKE $${idx} OR sp.package_number ILIKE $${idx})`);
     values.push(`%${filters.q}%`);
-    idx++;
   }
 
   const res = await targetPool.query(
-    `SELECT sp.*, o.shipping_address, o.currency, o.created_at AS order_created_at
+    `SELECT sp.*, o.shipping_address, o.currency, o.payment_status, o.created_at AS order_created_at
      FROM seller_packages sp
      JOIN orders o ON o.id = sp.order_id
      WHERE ${conditions.join(' AND ')}
@@ -342,6 +415,9 @@ export async function listSellerPackages(
       orderId: pkg.order_id,
       packageNumber: pkg.package_number,
       status: pkg.status,
+      paymentStatus: pkg.payment_status,
+      fulfillable:
+        ['paid', 'partially_refunded'].includes(pkg.payment_status) && ['pending', 'processing'].includes(pkg.status),
       fulfillmentStatus: pkg.fulfillment_status || pkg.status,
       carrier: pkg.carrier || undefined,
       trackingNumber: pkg.tracking_number || undefined,
@@ -352,20 +428,87 @@ export async function listSellerPackages(
         city: addr.city || '',
         country: addr.country || 'US',
       },
-      subtotal: createMoney(Number(pkg.subtotal_minor || 0), (pkg.currency || 'USD') as any),
-      grandTotal: createMoney(Number(pkg.grand_total_minor || 0), (pkg.currency || 'USD') as any),
+      subtotal: createMoney(Number(pkg.subtotal_minor || 0), (pkg.currency || 'USD') as CurrencyCode),
+      grandTotal: createMoney(Number(pkg.grand_total_minor || 0), (pkg.currency || 'USD') as CurrencyCode),
       items: pkgItems.map((it) => ({
         id: it.id,
         productId: it.product_id,
         sku: it.sku,
         title: it.title,
         quantity: Number(it.quantity),
-        unitPrice: createMoney(Number(it.unit_price_minor), (it.currency || 'USD') as any),
-        lineTotal: createMoney(Number(it.line_total_minor), (it.currency || 'USD') as any),
+        unitPrice: createMoney(Number(it.unit_price_minor), (it.currency || 'USD') as CurrencyCode),
+        lineTotal: createMoney(Number(it.line_total_minor), (it.currency || 'USD') as CurrencyCode),
       })),
       createdAt: new Date(pkg.created_at).toISOString(),
     };
   });
+}
+
+/** One package with the delivery address, which is only disclosed once the order is paid. */
+export async function getSellerPackageDetail(
+  sellerId: string,
+  packageId: string,
+  pool?: pg.Pool
+): Promise<Record<string, DbRow>> {
+  const targetPool = pool || getDbPool();
+  const [pkg] = await listSellerPackages(sellerId, { q: packageId }, targetPool).then((list) =>
+    list.filter((p) => p['packageId'] === packageId)
+  );
+  if (!pkg) throw new NotFoundError('Package not found.');
+
+  const [order, history] = await Promise.all([
+    targetPool.query('SELECT shipping_address, delivery_method FROM orders WHERE id = $1;', [pkg['orderId']]),
+    targetPool.query(
+      'SELECT previous_status, new_status, created_at FROM order_status_history WHERE package_id = $1 ORDER BY created_at;',
+      [packageId]
+    ),
+  ]);
+  const paid = ['paid', 'partially_refunded'].includes(pkg['paymentStatus']);
+
+  return {
+    ...pkg,
+    deliveryMethod: order.rows[0]?.delivery_method,
+    shippingAddress: paid ? order.rows[0]?.shipping_address : null,
+    history: history.rows.map((h) => ({
+      from: h.previous_status,
+      to: h.new_status,
+      at: new Date(h.created_at).toISOString(),
+    })),
+  };
+}
+
+export async function getSellerDashboard(sellerId: string, pool?: pg.Pool): Promise<Record<string, DbRow>> {
+  const targetPool = pool || getDbPool();
+  const [analytics, profile, packages, lowStock, settings] = await Promise.all([
+    getSellerRealAnalytics(sellerId, 'last_30_days', targetPool),
+    getSellerProfile(sellerId, targetPool),
+    listSellerPackages(sellerId, {}, targetPool),
+    targetPool.query(
+      `SELECT so.id, p.title_en, so.stock_quantity - so.reserved_quantity AS available
+       FROM seller_offers so JOIN products p ON p.id = so.product_id
+       WHERE so.seller_id = $1 AND so.stock_quantity - so.reserved_quantity <= 5
+       ORDER BY available ASC LIMIT 10;`,
+      [sellerId]
+    ),
+    targetPool.query("SELECT platform_commission_bps FROM platform_settings WHERE id = 'default';"),
+  ]);
+
+  const commissionBps = Number(settings.rows[0]?.platform_commission_bps ?? 0);
+  const revenueMinor = analytics['revenue'].amountMinor as number;
+
+  return {
+    store: { id: profile['id'], name: profile['name'], status: profile['status'], rating: profile['rating'] },
+    last30Days: analytics,
+    estimatedCommission: createMoney(Math.round((revenueMinor * commissionBps) / 10_000), 'USD'),
+    commissionBps,
+    awaitingShipment: packages.filter((p) => p['fulfillable']).length,
+    recentOrders: packages.slice(0, 5),
+    lowStock: lowStock.rows.map((r) => ({
+      offerId: r.id,
+      title: r.title_en,
+      available: Number(r.available),
+    })),
+  };
 }
 
 export async function dispatchPackageForSeller(
@@ -378,7 +521,7 @@ export async function dispatchPackageForSeller(
     actorId: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return transitionSellerPackageLifecycle(
     {
       packageId: params.packageId,
@@ -401,7 +544,7 @@ export async function adjustSellerInventory(
     reason: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return adjustSellerOfferStock(params, pool);
 }
 
@@ -412,7 +555,7 @@ export async function getSellerRealAnalytics(
   sellerId: string,
   timeframe: string,
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   const targetPool = pool || getDbPool();
   const intervalClause =
     timeframe === 'last_7_days'
@@ -422,13 +565,15 @@ export async function getSellerRealAnalytics(
         : "NOW() - INTERVAL '30 days'";
 
   const [kpiRes, offersCountRes, trendRes] = await Promise.all([
+    // Only paid orders count as sales; unpaid checkouts may still expire
     targetPool.query(
       `SELECT
          COALESCE(SUM(sp.grand_total_minor) FILTER (WHERE sp.status != 'cancelled'), 0) AS revenue_minor,
          COUNT(DISTINCT sp.id) AS total_packages,
-         COUNT(DISTINCT sp.id) FILTER (WHERE sp.status = 'pending') AS pending_packages,
+         COUNT(DISTINCT sp.id) FILTER (WHERE sp.status IN ('pending', 'processing')) AS pending_packages,
          COUNT(DISTINCT sp.id) FILTER (WHERE sp.status = 'shipped' OR sp.status = 'delivered') AS fulfilled_packages
        FROM seller_packages sp
+       JOIN orders o ON o.id = sp.order_id AND o.payment_status IN ('paid', 'partially_refunded')
        WHERE sp.seller_id = $1 AND sp.created_at >= ${intervalClause};`,
       [sellerId]
     ),
@@ -443,12 +588,13 @@ export async function getSellerRealAnalytics(
     ),
     targetPool.query(
       `SELECT
-         TO_CHAR(DATE_TRUNC('day', created_at), 'YYYY-MM-DD') AS day,
-         COALESCE(SUM(grand_total_minor) FILTER (WHERE status != 'cancelled'), 0) AS revenue_minor,
+         TO_CHAR(DATE_TRUNC('day', sp.created_at), 'YYYY-MM-DD') AS day,
+         COALESCE(SUM(sp.grand_total_minor) FILTER (WHERE sp.status != 'cancelled'), 0) AS revenue_minor,
          COUNT(*) AS orders_count
-       FROM seller_packages
-       WHERE seller_id = $1 AND created_at >= ${intervalClause}
-       GROUP BY DATE_TRUNC('day', created_at)
+       FROM seller_packages sp
+       JOIN orders o ON o.id = sp.order_id AND o.payment_status IN ('paid', 'partially_refunded')
+       WHERE sp.seller_id = $1 AND sp.created_at >= ${intervalClause}
+       GROUP BY DATE_TRUNC('day', sp.created_at)
        ORDER BY day ASC;`,
       [sellerId]
     ),

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getDbPool, withTransaction } from '@/server/db/client';
 import { InsufficientStockError } from './order-service';
+import { releaseCouponInTx } from './order-effects';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/security/http';
 
 /**
@@ -297,7 +298,8 @@ export async function expireStaleReservations(pool?: pg.Pool): Promise<number> {
 
         if (orderRes.rows[0]?.status === 'pending_payment') {
           await client.query(
-            `UPDATE orders SET status = 'cancelled', payment_status = 'failed', updated_at = NOW() WHERE id = $1;`,
+            `UPDATE orders SET status = 'cancelled', payment_status = 'failed', fulfillment_status = 'cancelled',
+                               updated_at = NOW() WHERE id = $1;`,
             [orderId]
           );
           await client.query(
@@ -309,6 +311,7 @@ export async function expireStaleReservations(pool?: pg.Pool): Promise<number> {
           await client.query(`UPDATE order_items SET fulfillment_status = 'cancelled' WHERE order_id = $1;`, [
             orderId,
           ]);
+          await releaseCouponInTx(client, orderId);
           await client.query(
             `INSERT INTO order_status_history (
                id, order_id, scope, previous_status, new_status, actor_id, actor_role, reason

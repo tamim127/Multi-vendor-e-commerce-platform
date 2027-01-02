@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminPermission } from '@/server/auth/auth-middleware';
 import { adminTransitionOrder, listAdminOrders, recordAdminAuditLog } from '@/server/admin/admin-service';

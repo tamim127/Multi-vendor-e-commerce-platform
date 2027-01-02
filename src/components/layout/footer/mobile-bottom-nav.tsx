@@ -1,8 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, LayoutGrid, Search, Heart, ShoppingBag } from 'lucide-react';
+import { Home, LayoutGrid, Search, Heart, ShoppingBag, User } from 'lucide-react';
+import { motion } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { mobileBottomNavItems } from '@/config/navigation';
 import type { MobileBottomNavItem } from '@/types/navigation';
@@ -15,7 +17,7 @@ const navIcons: Record<MobileBottomNavItem['icon'], React.ComponentType<{ classN
   search: Search,
   wishlist: Heart,
   cart: ShoppingBag,
-  account: Home,
+  account: User,
 };
 
 export interface MobileBottomNavProps {
@@ -23,10 +25,6 @@ export interface MobileBottomNavProps {
   className?: string;
 }
 
-/**
- * Enterprise Mobile Bottom Navigation Bar.
- * Fixed to viewport bottom with iOS/Android safe-area inset support and active route indicators.
- */
 export function MobileBottomNav({
   items = mobileBottomNavItems,
   className,
@@ -39,59 +37,44 @@ export function MobileBottomNav({
     <nav
       aria-label="Mobile bottom navigation"
       className={cn(
-        'lg:hidden fixed bottom-0 inset-x-0 z-40 bg-surface/95 backdrop-blur-md border-t border-border-subtle shadow-lg',
-        'pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 px-2',
+        'glass fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 lg:hidden',
         className
       )}
     >
-      <div className="flex items-center justify-around w-full">
+      <div className="flex w-full items-center justify-around">
         {items.map((item) => {
           const Icon = navIcons[item.icon];
           const isActive = pathname === item.href;
-          const badgeCount =
-            item.id === 'cart'
-              ? itemCount
-              : item.id === 'wishlist'
-                ? wishlistCount
-                : item.badgeCount;
+          const badge =
+            item.id === 'cart' ? itemCount : item.id === 'wishlist' ? wishlistCount : item.badgeCount;
 
           return (
-            <a
+            <Link
               key={item.id}
               href={item.href}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'group relative flex flex-col items-center justify-center flex-1 min-h-[48px] py-1 px-1 rounded-md transition-colors select-none',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-                isActive ? 'text-primary font-bold' : 'text-fg-muted hover:text-fg-primary'
+                'relative flex min-h-[48px] flex-1 select-none flex-col items-center justify-center rounded-xl px-1 py-1 transition-all active:scale-90',
+                isActive ? 'text-primary' : 'text-fg-muted'
               )}
             >
-              <div className="relative flex items-center justify-center size-6">
-                <Icon
-                  className={cn(
-                    'size-5 transition-transform duration-150',
-                    isActive && 'scale-110 stroke-[2.5]'
-                  )}
-                />
-
-                {badgeCount !== undefined && badgeCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2 flex size-4 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-destructive-foreground ring-1 ring-surface tabular-nums">
-                    {badgeCount > 99 ? '99+' : badgeCount}
-                  </span>
-                )}
-              </div>
-
-              <span className="text-[10px] tracking-tight leading-tight mt-1 font-medium">
-                {item.label}
-              </span>
-
               {isActive && (
-                <span
-                  className="absolute bottom-0 size-1 rounded-full bg-primary"
+                <motion.span
+                  layoutId="bottom-nav-active"
+                  className="absolute inset-x-2 inset-y-0 -z-10 rounded-xl bg-accent/15"
                   aria-hidden="true"
                 />
               )}
-            </a>
+              <span className="relative flex size-6 items-center justify-center">
+                <Icon className="size-5" />
+                {badge !== undefined && badge > 0 && (
+                  <span className="absolute -end-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold tabular-nums text-accent-foreground">
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                )}
+              </span>
+              <span className="mt-0.5 text-[10px] font-semibold leading-tight">{item.label}</span>
+            </Link>
           );
         })}
       </div>

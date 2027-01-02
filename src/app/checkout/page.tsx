@@ -4,7 +4,7 @@ import { Container } from '@/components/layout/container/container';
 import { CheckoutPageView } from '@/features/checkout/components/checkout-page-view';
 
 export const metadata: Metadata = {
-  title: 'Secure Checkout | Marketplace',
+  title: 'Checkout | Aureon',
   description: 'Enterprise multi-vendor checkout and order finalization.',
 };
 

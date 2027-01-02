@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import crypto from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { closeDbPool, getDbPool } from '@/server/db/client';
@@ -57,7 +58,7 @@ describe('Phase 8B: Cart, Wishlist, Checkout, Inventory Reservation, Idempotency
           categoryBreadcrumbs: [],
           tags: ['camera', 'sony'],
           status: 'active',
-        } as any,
+        } as DbRow,
       ],
       offers: [
         {
@@ -69,7 +70,7 @@ describe('Phase 8B: Cart, Wishlist, Checkout, Inventory Reservation, Idempotency
           inventory: { available: 4, state: 'in_stock' },
           condition: 'new',
           isBuyBoxWinner: true,
-        } as any,
+        } as DbRow,
         {
           id: offerBId,
           productId,
@@ -79,7 +80,7 @@ describe('Phase 8B: Cart, Wishlist, Checkout, Inventory Reservation, Idempotency
           inventory: { available: 10, state: 'in_stock' },
           condition: 'new',
           isBuyBoxWinner: false,
-        } as any,
+        } as DbRow,
       ],
       pool,
     });
@@ -160,7 +161,7 @@ describe('Phase 8B: Cart, Wishlist, Checkout, Inventory Reservation, Idempotency
     );
     expect(res.status).toBe(200);
     const json = await res.json();
-    expect(json.data.some((p: any) => p.id === productId)).toBe(true);
+    expect(json.data.some((p: DbRow) => p.id === productId)).toBe(true);
   });
 
   it('persists guest cart and merges cleanly into authenticated customer cart on login using DB pricing', async () => {
@@ -307,7 +308,7 @@ describe('Phase 8B: Cart, Wishlist, Checkout, Inventory Reservation, Idempotency
       })
     );
     const ordersJson = await ordersRes.json();
-    expect(ordersJson.data.some((o: any) => o.orderId === createdOrderId)).toBe(true);
+    expect(ordersJson.data.some((o: DbRow) => o.orderId === createdOrderId)).toBe(true);
     expect(buyerId).toBeDefined();
   });
 

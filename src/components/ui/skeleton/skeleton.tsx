@@ -11,7 +11,7 @@ export function Skeleton({ className, ...props }: SkeletonProps): React.JSX.Elem
   return (
     <div
       className={cn(
-        'animate-pulse rounded-md bg-surface-muted motion-reduce:animate-none',
+        'animate-pulse skeleton-shimmer rounded-md bg-surface-muted motion-reduce:animate-none',
         className
       )}
       aria-hidden="true"

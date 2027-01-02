@@ -93,7 +93,7 @@ export function AIRecommendationsRow({
               <span className="text-xs font-bold text-foreground">
                 {formatMoneyMinor(item.price, { locale })}
               </span>
-              <div className="flex items-center text-[10px] text-amber-500 font-medium">
+              <div className="flex items-center text-[10px] text-primary font-medium">
                 <Star className="h-3 w-3 fill-amber-500 mr-0.5" />
                 {item.ratingAverage.toFixed(1)}
               </div>

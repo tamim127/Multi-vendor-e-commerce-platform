@@ -60,6 +60,7 @@ export class AnthropicProvider extends BaseAIProvider {
     try {
       const response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           'Content-Type': 'application/json',
           'x-api-key': this.apiKey,
@@ -75,8 +76,8 @@ export class AnthropicProvider extends BaseAIProvider {
       });
 
       if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`Anthropic HTTP ${response.status}: ${errText}`);
+        // The upstream body can echo prompts or account details, so it is not propagated
+        throw new Error(`Anthropic HTTP ${response.status}`);
       }
 
       const json = await response.json();

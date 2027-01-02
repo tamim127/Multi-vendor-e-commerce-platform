@@ -57,8 +57,10 @@ export async function acquireIdempotencyLock(
         status: string;
         status_code: number | null;
         response_body: unknown;
+        stale: boolean;
       }>(
-        `SELECT id, payload_hash, status, status_code, response_body
+        `SELECT id, payload_hash, status, status_code, response_body,
+                (updated_at < NOW() - INTERVAL '2 minutes') AS stale
          FROM idempotency_records
          WHERE scope = $1 AND idempotency_key = $2
          FOR UPDATE;`,
@@ -84,7 +86,8 @@ export async function acquireIdempotencyLock(
         );
       }
 
-      if (existing.status === 'pending') {
+      // A pending record this old belongs to a request that died; let the retry take over
+      if (existing.status === 'pending' && !existing.stale) {
         throw new ConflictError(
           `A request with idempotency key "${params.key}" is currently in progress. Retry shortly.`
         );

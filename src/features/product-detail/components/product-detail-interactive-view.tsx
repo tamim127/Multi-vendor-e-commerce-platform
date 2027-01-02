@@ -9,6 +9,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import type { ProductDetailData, PdpPurchaseIntentPayload } from '../types';
 import { usePdpSelection } from '../hooks/use-pdp-selection';
 import { PdpBreadcrumbs } from './pdp-breadcrumbs';
@@ -39,6 +40,7 @@ export function ProductDetailInteractiveView({
 }: ProductDetailInteractiveViewProps): React.JSX.Element {
   const { product, offers, relatedProducts, reviews, qaList } = initialData;
   const { locale } = useI18n();
+  const router = useRouter();
 
   const {
     selectedOptions,
@@ -164,6 +166,7 @@ export function ProductDetailInteractiveView({
             canPurchase={canPurchase}
             onSetQuantity={setQuantity}
             onPurchaseIntent={handlePurchaseIntent}
+            onBuyNow={() => router.push('/checkout')}
           />
         </div>
       </div>

@@ -6,16 +6,14 @@
  */
 
 export function extractOrGenerateCorrelationId(headers?: Headers): string {
-  if (headers) {
-    const existing =
-      headers.get('x-correlation-id') || headers.get('x-request-id') || headers.get('traceparent');
-    if (existing) {
-      return existing.trim();
-    }
+  const existing = (
+    headers?.get('x-correlation-id') ||
+    headers?.get('x-request-id') ||
+    headers?.get('traceparent')
+  )?.trim();
+  // Client-supplied ids end up in logs and response headers, so accept only a safe shape.
+  if (existing && /^[\w:.-]{1,128}$/.test(existing)) {
+    return existing;
   }
-
-  // Generate lightweight deterministic correlation identifier
-  const randomPart = Math.random().toString(36).substring(2, 10);
-  const timePart = Date.now().toString(36);
-  return `req-${timePart}-${randomPart}`;
+  return `req-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
 }

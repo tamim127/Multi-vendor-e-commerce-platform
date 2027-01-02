@@ -33,7 +33,7 @@ export function ProductCardMedia({
   return (
     <div
       className={cn(
-        'relative w-full overflow-hidden bg-[#F8FAFC] flex items-center justify-center p-4 select-none',
+        'relative w-full overflow-hidden bg-surface-muted flex items-center justify-center p-4 select-none',
         ASPECT_RATIO_STYLES[aspectRatio],
         className
       )}
@@ -80,7 +80,7 @@ export function ProductCardMedia({
 
       {/* Actions Slot (top-end e.g. wishlist toggle) */}
       {actionsSlot && (
-        <div className="absolute top-3.5 end-3.5 z-10 flex flex-col gap-1">{actionsSlot}</div>
+        <div className="pointer-events-auto absolute top-3.5 end-3.5 z-10 flex flex-col gap-1">{actionsSlot}</div>
       )}
 
       {/* Out of Stock / Unavailable Dim Overlay */}

@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -52,6 +53,12 @@ export function discoverMigrationFiles(migrationsDir?: string): MigrationFile[] 
 
   const files = fs.readdirSync(dir);
   const upFiles = files.filter((f) => f.endsWith('.sql') && !f.endsWith('.down.sql'));
+
+  const versions = upFiles.map((f) => f.split('_')[0]);
+  const duplicate = versions.find((v, i) => versions.indexOf(v) !== i);
+  if (duplicate) {
+    throw new Error(`Two migration files share version ${duplicate}.`);
+  }
 
   return upFiles
     .sort((a, b) => a.localeCompare(b))
@@ -120,7 +127,7 @@ export async function withMigrationLock<T>(pool: pg.Pool, callback: () => Promis
  */
 export async function getAppliedMigrations(pool?: pg.Pool): Promise<MigrationRecord[]> {
   await initMigrationTable(pool);
-  const result = await queryDb<any>(
+  const result = await queryDb<DbRow>(
     'SELECT version, name, checksum, executed_at, execution_time_ms FROM schema_migrations ORDER BY version ASC;',
     [],
     pool

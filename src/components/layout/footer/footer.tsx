@@ -2,12 +2,15 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ShieldCheck, Truck, RefreshCw, Headphones, ArrowRight } from 'lucide-react';
+import { ShieldCheck, Truck, RefreshCw, Headphones, ArrowRight, ArrowUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Container } from '@/components/layout/container/container';
-import { Input } from '@/components/ui/input/input';
+import { BrandMark } from '@/components/brand/brand-mark';
 import { Button } from '@/components/ui/button/button';
+import { Input } from '@/components/ui/input/input';
 import { useI18n } from '@/lib/i18n';
+import type { TranslationKey } from '@/lib/i18n/translations/keys';
+import { buildApiHeaders } from '@/lib/http/csrf';
 import { defaultFooterSections } from '@/config/navigation';
 import type { FooterSection } from '@/types/navigation';
 
@@ -15,222 +18,170 @@ export interface SiteFooterProps extends React.HTMLAttributes<HTMLElement> {
   sections?: FooterSection[];
 }
 
-/**
- * Enterprise Global Marketplace Footer — Aureon Luxury Theme.
- * Features dark luxury aesthetic, trust guarantee cards with gold accents,
- * multi-column navigation, newsletter subscription shell, and compliance/security landmarks.
- */
+const PROMISES: { icon: typeof Truck; title: TranslationKey; text: TranslationKey; href: string }[] = [
+  { icon: Truck, title: 'footer.logistics', text: 'footer.logisticsDesc', href: '/shipping' },
+  { icon: ShieldCheck, title: 'footer.escrow', text: 'footer.escrowDesc', href: '/security' },
+  { icon: RefreshCw, title: 'footer.returns', text: 'footer.returnsDesc', href: '/returns' },
+  { icon: Headphones, title: 'footer.support', text: 'footer.supportDesc', href: '/help' },
+];
+
+const LEGAL = [
+  { href: '/security', label: 'Security Architecture' },
+  { href: '/privacy', label: 'Privacy Framework' },
+  { href: '/compliance', label: 'Payment Standards Baseline' },
+];
+
+type NewsletterState = 'idle' | 'sending' | 'done' | 'failed';
+
+function Newsletter(): React.JSX.Element {
+  const { t } = useI18n();
+  const [email, setEmail] = React.useState('');
+  const [state, setState] = React.useState<NewsletterState>('idle');
+
+  const submit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setState('sending');
+    try {
+      const res = await fetch('/api/newsletter', {
+        method: 'POST',
+        headers: buildApiHeaders(),
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      setState(res.ok ? 'done' : 'failed');
+    } catch {
+      setState('failed');
+    }
+  };
+
+  if (state === 'done') {
+    return (
+      <p role="status" className="rounded-xl border border-success/30 bg-success/10 p-3 text-xs font-medium text-success">
+        Thank you. You have been added to our trade newsletter dispatch.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <form onSubmit={submit} className="flex gap-2">
+        <Input
+          type="email"
+          placeholder={t('footer.newsletterPlaceholder')}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+          aria-label="Corporate email address for trade newsletter"
+          className="rounded-full text-xs"
+        />
+        <Button type="submit" variant="gold" loading={state === 'sending'} className="shrink-0">
+          {t('footer.newsletterJoin')}
+          <ArrowRight className="size-3.5 rtl-mirror" aria-hidden="true" />
+        </Button>
+      </form>
+      {state === 'failed' && (
+        <p role="alert" className="text-xs text-destructive">
+          We could not sign you up right now. Please try again later.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Always rendered in the dark (ink) palette, in both themes. */
 export function SiteFooter({
   sections = defaultFooterSections,
   className,
   ...props
 }: SiteFooterProps): React.JSX.Element {
   const { t } = useI18n();
-  const [newsletterEmail, setNewsletterEmail] = React.useState<string>('');
-  const [isSubscribed, setIsSubscribed] = React.useState<boolean>(false);
-
-  const handleNewsletterSubmit = (e: React.FormEvent<HTMLFormElement>): void => {
-    e.preventDefault();
-    if (newsletterEmail.trim()) {
-      setIsSubscribed(true);
-    }
-  };
 
   return (
     <footer
       role="contentinfo"
-      className={cn(
-        'w-full border-t border-slate-200 dark:border-[#1F1F24] bg-slate-50 dark:bg-[#0B0B0C] text-slate-800 dark:text-white pt-12 pb-24 lg:pb-12 transition-colors',
-        className
-      )}
+      className={cn('dark w-full bg-canvas pb-24 pt-12 text-fg-primary lg:pb-10', className)}
       {...props}
     >
-      {/* 1. Value Proposition & Trust Badges Strip */}
-      <div className="border-b border-slate-200 dark:border-[#1F1F24] pb-10">
-        <Container size="standard">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
-            <div className="flex items-start gap-3.5 p-4 rounded-2xl bg-white dark:bg-[#141416] border border-slate-200 dark:border-[#27272A] shadow-xs transition-colors">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-600 dark:text-amber-400 border border-amber-400/20">
-                <Truck className="size-5" />
-              </div>
-              <div>
-                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                  {t('footer.logistics')}
-                </h5>
-                <p className="text-xs text-slate-600 dark:text-[#9CA3AF] mt-0.5 leading-relaxed">
-                  {t('footer.logisticsDesc')}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-3.5 p-4 rounded-2xl bg-white dark:bg-[#141416] border border-slate-200 dark:border-[#27272A] shadow-xs transition-colors">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-600 dark:text-amber-400 border border-amber-400/20">
-                <ShieldCheck className="size-5" />
-              </div>
-              <div>
-                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                  {t('footer.escrow')}
-                </h5>
-                <p className="text-xs text-slate-600 dark:text-[#9CA3AF] mt-0.5 leading-relaxed">
-                  {t('footer.escrowDesc')}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-3.5 p-4 rounded-2xl bg-white dark:bg-[#141416] border border-slate-200 dark:border-[#27272A] shadow-xs transition-colors">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-600 dark:text-amber-400 border border-amber-400/20">
-                <RefreshCw className="size-5" />
-              </div>
-              <div>
-                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                  {t('footer.returns')}
-                </h5>
-                <p className="text-xs text-slate-600 dark:text-[#9CA3AF] mt-0.5 leading-relaxed">
-                  {t('footer.returnsDesc')}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-3.5 p-4 rounded-2xl bg-white dark:bg-[#141416] border border-slate-200 dark:border-[#27272A] shadow-xs transition-colors">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-600 dark:text-amber-400 border border-amber-400/20">
-                <Headphones className="size-5" />
-              </div>
-              <div>
-                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                  {t('footer.support')}
-                </h5>
-                <p className="text-xs text-slate-600 dark:text-[#9CA3AF] mt-0.5 leading-relaxed">
-                  {t('footer.supportDesc')}
-                </p>
-              </div>
-            </div>
-          </div>
-        </Container>
-      </div>
-
-      {/* 2. Main Footer Navigation & Newsletter */}
-      <div className="py-12 border-b border-slate-200 dark:border-[#1F1F24]">
-        <Container size="standard">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-10">
-            {/* Brand Statement Column */}
-            <div className="lg:col-span-2 space-y-4">
+      <Container size="standard">
+        <ul className="grid grid-cols-2 gap-3 border-b border-border-subtle pb-10 md:grid-cols-4 md:gap-5">
+          {PROMISES.map(({ icon: Icon, title, text, href }) => (
+            <li key={href}>
               <Link
-                href="/"
-                className="inline-flex items-center gap-2.5 select-none group"
-                aria-label="Marketplace Homepage"
+                href={href}
+                className="group flex h-full flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4 transition-all duration-300 hover:-translate-y-1 hover:border-accent/60 sm:flex-row"
               >
-                <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-slate-950 font-black text-lg shadow-lg shadow-amber-500/20 group-hover:scale-105 transition-transform">
-                  ▲
-                </div>
-                <div className="flex flex-col text-left">
-                  <span className="font-black text-lg tracking-tight text-slate-900 dark:text-white leading-none">
-                    Aureon
-                  </span>
-                  <span className="text-[10px] uppercase font-extrabold tracking-widest text-amber-600 dark:text-amber-400 leading-none mt-1">
-                    MARKETPLACE
-                  </span>
-                </div>
-              </Link>
-
-              <p className="text-xs text-slate-600 dark:text-[#9CA3AF] leading-relaxed max-w-sm">
-                The global multi-vendor commerce infrastructure connecting verified independent
-                merchants, enterprise suppliers, and discerning clients worldwide.
-              </p>
-
-              {/* Newsletter Signup Shell */}
-              <div className="pt-2 max-w-sm">
-                <span className="text-xs font-bold text-slate-900 dark:text-white block mb-2">
-                  {t('footer.newsletterTitle')}
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent transition-transform group-hover:scale-110">
+                  <Icon className="size-5" />
                 </span>
+                <span>
+                  <span className="block text-xs font-bold uppercase tracking-wider">{t(title)}</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-fg-muted">{t(text)}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
 
-                {isSubscribed ? (
-                  <p className="text-xs font-medium text-emerald-700 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40 p-3 rounded-xl border border-emerald-200 dark:border-emerald-500/30">
-                    Thank you. You have been added to our trade newsletter dispatch.
-                  </p>
-                ) : (
-                  <form onSubmit={handleNewsletterSubmit} className="flex gap-2">
-                    <Input
-                      type="email"
-                      placeholder={t('footer.newsletterPlaceholder')}
-                      value={newsletterEmail}
-                      onChange={(e) => setNewsletterEmail(e.target.value)}
-                      required
-                      aria-label="Corporate email address for trade newsletter"
-                      className="h-10 text-xs rounded-xl bg-white dark:bg-[#18181B] border-slate-200 dark:border-[#27272A] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#71717A] focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="primary"
-                      className="h-10 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold shrink-0 transition-colors"
-                    >
-                      <span>{t('footer.newsletterJoin')}</span>
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </Button>
-                  </form>
-                )}
-              </div>
+        <div className="grid grid-cols-2 gap-8 border-b border-border-subtle py-12 lg:grid-cols-6">
+          <div className="col-span-2 space-y-5">
+            <BrandMark className="w-fit" />
+            <p className="max-w-sm text-sm leading-relaxed text-fg-muted">
+              A multi-vendor marketplace connecting verified independent merchants, suppliers and
+              buyers worldwide.
+            </p>
+            <div className="max-w-sm">
+              <span className="mb-2 block text-xs font-bold">{t('footer.newsletterTitle')}</span>
+              <Newsletter />
             </div>
+          </div>
 
-            {/* Navigation Columns */}
-            {sections.map((section) => (
-              <div key={section.id} className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                  {section.title}
-                </h4>
-                <ul className="space-y-2">
-                  {section.links.map((link) => (
-                    <li key={link.id}>
-                      <a
-                        href={link.href}
-                        className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900 dark:text-[#9CA3AF] dark:hover:text-amber-400 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 rounded-xs"
-                      >
-                        <span>{link.label}</span>
-                        {link.badge && (
-                          <span className="rounded-full bg-amber-400/20 text-amber-700 dark:text-amber-300 px-1.5 py-0.2 text-[9px] font-bold">
-                            {link.badge}
-                          </span>
-                        )}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+          {sections.map((section) => (
+            <nav key={section.id} aria-label={section.title} className="space-y-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-accent">{section.title}</h4>
+              <ul className="space-y-2.5">
+                {section.links.map((link) => (
+                  <li key={link.id}>
+                    <Link
+                      href={link.href}
+                      className="inline-flex items-center gap-1.5 text-xs text-fg-muted transition-all hover:translate-x-1 hover:text-fg-primary"
+                    >
+                      <span>{link.label}</span>
+                      {link.badge && (
+                        <span className="rounded-full bg-accent/20 px-1.5 text-[9px] font-bold text-accent">
+                          {link.badge}
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+
+        <div className="flex flex-col items-center justify-between gap-4 pt-8 text-xs text-fg-muted sm:flex-row lg:pe-20">
+          <p>
+            © {new Date().getFullYear()} Marketplace Technologies Corp. {t('footer.copyright')}
+          </p>
+          <ul className="flex flex-wrap justify-center gap-5">
+            {LEGAL.map((item) => (
+              <li key={item.href}>
+                <Link href={item.href} className="transition-colors hover:text-fg-primary">
+                  {item.label}
+                </Link>
+              </li>
             ))}
-          </div>
-        </Container>
-      </div>
-
-      {/* 3. Bottom Legal & Compliance Row */}
-      <div className="pt-8">
-        <Container
-          size="standard"
-          className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-[#9CA3AF] text-center sm:text-left"
-        >
-          <div>
-            <p>
-              © {new Date().getFullYear()} Marketplace Technologies Corp. {t('footer.copyright')}
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-[#71717A] mt-0.5">
-              Multi-Vendor Core Platform • Production Architecture Baseline
-            </p>
-          </div>
-
-          <div className="flex items-center gap-6 text-2xs text-slate-500 dark:text-[#9CA3AF]">
-            <Link href="/security" className="hover:text-slate-900 dark:hover:text-white transition-colors">
-              Security Architecture
-            </Link>
-            <div className="size-1 rounded-full bg-slate-300 dark:bg-[#27272A]" />
-            <Link href="/privacy" className="hover:text-slate-900 dark:hover:text-white transition-colors">
-              Privacy Framework
-            </Link>
-            <div className="size-1 rounded-full bg-slate-300 dark:bg-[#27272A]" />
-            <Link href="/compliance" className="hover:text-slate-900 dark:hover:text-white transition-colors">
-              Payment Standards Baseline
-            </Link>
-          </div>
-        </Container>
-      </div>
+          </ul>
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="flex cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle px-3 py-2 font-semibold transition-all hover:-translate-y-0.5 hover:border-accent hover:text-accent"
+          >
+            <ArrowUp className="size-3.5" aria-hidden="true" />
+            Back to top
+          </button>
+        </div>
+      </Container>
     </footer>
   );
 }

@@ -10,7 +10,7 @@
 
 import * as React from 'react';
 import { useCatalogUrlState } from '../hooks/use-catalog-url-state';
-import { useProductDiscovery } from '../hooks/use-product-discovery';
+import { useProductDiscovery, type CatalogScope } from '../hooks/use-product-discovery';
 import type { CatalogDiscoveryFacets } from '../repository';
 import { PlpActiveFilters } from './plp-active-filters';
 import { PlpFilterSidebar } from './plp-filter-sidebar';
@@ -27,10 +27,22 @@ const fallbackFacets: CatalogDiscoveryFacets = {
   inStockCount: 0,
 };
 
-export function ProductDiscoveryPage(): React.JSX.Element {
+export interface ProductDiscoveryPageProps {
+  /** Fixed filters for the route (category, deals, trending, store). */
+  scope?: CatalogScope;
+  heading?: { title: string; description?: string };
+  hideHeader?: boolean;
+}
+
+export function ProductDiscoveryPage({
+  scope,
+  heading,
+  hideHeader = false,
+}: ProductDiscoveryPageProps = {}): React.JSX.Element {
   const { params, effectiveSort, setParam, setParams, resetFilters, setSort, setPage } =
     useCatalogUrlState();
-  const { data, isLoading, isError, error, refetch } = useProductDiscovery(params);
+  const scopedParams = { ...params, categorySlug: params.categorySlug ?? scope?.categorySlug };
+  const { data, isLoading, isError, error, refetch } = useProductDiscovery(scopedParams, scope);
 
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = React.useState<boolean>(false);
 
@@ -72,9 +84,9 @@ export function ProductDiscoveryPage(): React.JSX.Element {
   };
 
   return (
-    <div className="container mx-auto px-4 py-6 md:py-8">
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 md:py-8 lg:px-8">
       {/* Header & Breadcrumbs */}
-      <PlpHeader params={params} />
+      {!hideHeader && <PlpHeader params={scopedParams} heading={heading} />}
 
       {/* Active Filter Chips */}
       <PlpActiveFilters
@@ -91,9 +103,9 @@ export function ProductDiscoveryPage(): React.JSX.Element {
       {/* Two-Column Responsive Layout */}
       <div className="flex gap-8 items-start">
         {/* Desktop Filter Sidebar (Hidden on mobile/tablet) */}
-        <div className="hidden lg:block w-64 shrink-0 sticky top-20">
+        <div className="hidden lg:block w-64 shrink-0 sticky top-24">
           <PlpFilterSidebar
-            params={params}
+            params={scopedParams}
             facets={facets}
             onParamChange={setParam}
             onResetFilters={resetFilters}
@@ -105,7 +117,8 @@ export function ProductDiscoveryPage(): React.JSX.Element {
           {/* Toolbar: Total count, Sorting, Mobile Filter Trigger */}
           <PlpToolbar
             totalCount={data?.total ?? 0}
-            currentSort={effectiveSort}
+            currentSort={params.sort ?? scope?.sort ?? effectiveSort}
+            showTrendingSort={scope?.sort === 'trending'}
             onSortChange={setSort}
             onOpenMobileFilters={() => setIsMobileDrawerOpen(true)}
             activeFiltersCount={activeFiltersCount}

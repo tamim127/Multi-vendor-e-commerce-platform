@@ -5,25 +5,20 @@ import { ProductDiscoveryPage } from '@/features/catalog-discovery/components/pr
 import { PlpSkeleton } from '@/features/catalog-discovery/components/plp-states';
 
 export const metadata: Metadata = {
-  title: 'Search Products | Aureon Marketplace',
-  description: 'Search across 40,000+ catalog products, verified merchants, and brands.',
+  title: "Search | Aureon",
+  description: "Search products, brands and stores on Aureon.",
+  alternates: { canonical: '/search' },
 };
+
+// Rendered per request: the prerendered shell failed to hydrate when the URL carried a query.
+export const dynamic = 'force-dynamic';
 
 export default function SearchRoutePage(): React.JSX.Element {
   return (
     <AppShell>
-      <div className="bg-[#F6F8FB] dark:bg-[#070708] min-h-screen py-6 md:py-8">
-        <React.Suspense
-          fallback={
-            <div className="container mx-auto px-4 py-8">
-              <PlpSkeleton />
-            </div>
-          }
-        >
-          <ProductDiscoveryPage />
-        </React.Suspense>
-      </div>
+      <React.Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-8"><PlpSkeleton /></div>}>
+        <ProductDiscoveryPage />
+      </React.Suspense>
     </AppShell>
   );
 }
-

@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { getAIProvider } from '@/domains/ai/providers/factory';
 import { appLogger } from '@/lib/observability/logger';
 import { extractOrGenerateCorrelationId } from '@/lib/observability/request-context';
+import { requireAdminPermission } from '@/server/auth/auth-middleware';
+import { enforceRateLimit } from '@/server/security/rate-limiter';
+import { handleApiError, readJsonBody } from '@/server/security/http';
+import { enforceAiDailyBudget } from '../budget';
 import { AIError } from '@/domains/ai/utils/error-normalizer';
 
 const AdminAiRequestSchema = z.object({
@@ -16,7 +20,11 @@ export async function POST(request: Request): Promise<NextResponse> {
   const logger = appLogger.child({ correlationId, endpoint: '/api/ai/admin' });
 
   try {
-    const body = await request.json().catch(() => ({}));
+    const auth = await requireAdminPermission(request, 'analytics:read');
+    await enforceRateLimit(request, { name: 'ai_admin', maxRequests: 10, windowSeconds: 60, subject: auth.customer.id });
+    await enforceAiDailyBudget(request);
+
+    const body = await readJsonBody(request, 4096);
     const parsed = AdminAiRequestSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -41,16 +49,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (err instanceof AIError) {
       logger.error(`AI provider error: ${err.message}`, { code: err.code });
       return NextResponse.json(
-        { error: err.message, code: err.code, isRetryable: err.isRetryable },
+        { error: err.code === 'UNKNOWN_ERROR' ? 'The AI request failed.' : err.message, code: err.code, isRetryable: err.isRetryable },
         { status: err.statusCode }
       );
     }
 
-    logger.error('Unhandled admin AI error', {}, err);
-    return NextResponse.json(
-      { error: 'Failed to generate operational report.', code: 'UNKNOWN_ERROR' },
-      { status: 500 }
-    );
+    return handleApiError(request, err, 'POST /api/ai/admin');
   }
 }
-

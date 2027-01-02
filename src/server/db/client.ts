@@ -1,9 +1,17 @@
+import fs from 'node:fs';
 import pg from 'pg';
 import { appLogger } from '@/lib/observability/logger';
 
 const { Pool } = pg;
 
-export interface QueryResult<T = any> {
+/**
+ * A row from raw SQL. Nothing generates types from the schema, so rows are untyped here
+ * (the same choice `pg` makes). Validate or map a row before it leaves the server layer.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type DbRow = any;
+
+export interface QueryResult<T = DbRow> {
   rows: T[];
   rowCount: number;
 }
@@ -26,7 +34,7 @@ export interface PoolConfigOptions {
 
 // Global pool cache for Next.js hot module reloading
 declare global {
-  // eslint-disable-next-line no-var
+   
   var __postgresPool: pg.Pool | undefined;
 }
 
@@ -39,7 +47,7 @@ export function sanitizeDbError(err: unknown): { message: string; code?: string 
     const rawMsg = err.message;
     // Strip connection strings containing passwords
     const sanitizedMsg = rawMsg.replace(/postgres(?:ql)?:\/\/[^@]+@/gi, 'postgresql://***:***@');
-    const pgCode = (err as any).code as string | undefined;
+    const pgCode = (err as DbRow).code as string | undefined;
 
     // Map known PostgreSQL error codes to safe enterprise descriptions
     if (pgCode === '23505') {
@@ -64,6 +72,47 @@ export function sanitizeDbError(err: unknown): { message: string; code?: string 
 }
 
 /**
+ * Decides the TLS settings. Certificates are verified unless explicitly turned off with
+ * DB_SSL_REJECT_UNAUTHORIZED=false (or sslmode=no-verify). DB_SSL_CA takes a PEM or a file path.
+ */
+export function resolveSslConfig(
+  connectionString: string,
+  env: Record<string, string | undefined> = process.env
+): { connectionString: string; ssl: false | { rejectUnauthorized: boolean; ca?: string } } {
+  let url: URL | null = null;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    // Not URL-shaped (e.g. a socket path); leave it untouched.
+  }
+  const sslMode = url?.searchParams.get('sslmode') ?? undefined;
+  const host = url?.hostname ?? '';
+  const isLocal = !url || ['', 'localhost', '127.0.0.1', '[::1]'].includes(host);
+
+  const disabled = env['DB_SSL'] === 'false' || sslMode === 'disable';
+  const enabled =
+    env['DB_SSL'] === 'true' ||
+    sslMode !== undefined ||
+    host.endsWith('.neon.tech') ||
+    (env['NODE_ENV'] === 'production' && !isLocal);
+
+  // pg lets sslmode in the URL override the ssl option, so strip it and decide here.
+  url?.searchParams.delete('sslmode');
+  const cleaned = url && sslMode !== undefined ? url.toString() : connectionString;
+
+  if (disabled || !enabled) return { connectionString: cleaned, ssl: false };
+
+  const ca = env['DB_SSL_CA'];
+  return {
+    connectionString: cleaned,
+    ssl: {
+      rejectUnauthorized: env['DB_SSL_REJECT_UNAUTHORIZED'] !== 'false' && sslMode !== 'no-verify',
+      ...(ca ? { ca: ca.includes('BEGIN CERTIFICATE') ? ca : fs.readFileSync(ca, 'utf8') } : {}),
+    },
+  };
+}
+
+/**
  * Creates an isolated PostgreSQL connection pool with production safeguards.
  */
 export function createDbPool(options?: PoolConfigOptions): pg.Pool {
@@ -73,22 +122,7 @@ export function createDbPool(options?: PoolConfigOptions): pg.Pool {
     process.env['POSTGRES_URL'] ||
     'postgresql://postgres@localhost:5433/aureon_marketplace';
 
-  const isProduction = process.env['NODE_ENV'] === 'production';
-  const isLocalHost =
-    connectionString.includes('localhost') ||
-    connectionString.includes('127.0.0.1') ||
-    connectionString.includes('::1');
-  const explicitSslDisable =
-    process.env['DB_SSL'] === 'false' || connectionString.includes('sslmode=disable');
-  const explicitSslEnable =
-    process.env['DB_SSL'] === 'true' ||
-    connectionString.includes('sslmode=require') ||
-    connectionString.includes('neon.tech');
-  const ssl = explicitSslDisable
-    ? false
-    : explicitSslEnable || (isProduction && !isLocalHost)
-      ? { rejectUnauthorized: false }
-      : false;
+  const tls = resolveSslConfig(connectionString);
 
   const max = options?.max ?? parseInt(process.env['DB_POOL_MAX'] || '20', 10);
   const min = options?.min ?? parseInt(process.env['DB_POOL_MIN'] || '2', 10);
@@ -97,8 +131,8 @@ export function createDbPool(options?: PoolConfigOptions): pg.Pool {
   const statementTimeout = options?.statementTimeoutMillis ?? parseInt(process.env['DB_STATEMENT_TIMEOUT_MS'] || '10000', 10);
 
   const pool = new Pool({
-    connectionString,
-    ssl,
+    connectionString: tls.connectionString,
+    ssl: tls.ssl,
     max,
     min,
     idleTimeoutMillis,
@@ -148,9 +182,9 @@ export async function closeDbPool(pool?: pg.Pool): Promise<void> {
  * Executes a parameterized SQL query with automatic connection management,
  * slow query monitoring, and sanitized error tracing.
  */
-export async function dbQuery<T = any>(
+export async function dbQuery<T = DbRow>(
   text: string,
-  params?: any[],
+  params?: unknown[],
   customPool?: pg.Pool
 ): Promise<QueryResult<T>> {
   const pool = customPool || getDbPool();
@@ -176,6 +210,8 @@ export async function dbQuery<T = any>(
   } catch (err) {
     const sanitized = sanitizeDbError(err);
     appLogger.error('Database query execution error', { text: text.slice(0, 150), paramsCount: params?.length, code: sanitized.code }, err);
+    // No `cause`: the raw driver error can carry row values and is already logged above.
+    // eslint-disable-next-line preserve-caught-error
     throw new Error(`Database error [${sanitized.code || 'UNKNOWN'}]: ${sanitized.message}`);
   }
 }
@@ -219,9 +255,9 @@ export async function withTransaction<T>(
 /**
  * Verifies live database connectivity, round-trip ping, connection counts, and engine version.
  */
-export function queryDb<T = any>(
+export function queryDb<T = DbRow>(
   text: string,
-  params?: any[],
+  params?: unknown[],
   customPool?: pg.Pool
 ): Promise<QueryResult<T>> {
   return dbQuery<T>(text, params, customPool);

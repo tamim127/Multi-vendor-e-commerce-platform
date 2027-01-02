@@ -5,7 +5,8 @@ import { appLogger } from '@/lib/observability/logger';
 import { getReservationTtlSeconds, reserveInventoryInTx } from './inventory-service';
 import { sweepStaleReservations } from './reservation-sweeper';
 import { approvedSellerSql, visibleProductSql } from '@/server/catalog/visibility';
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/security/http';
+import { computeDiscounts, EXPRESS_FEE_PER_PACKAGE_MINOR, TAX_RATE } from './pricing';
+import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/security/http';
 
 /** Unpaid orders one customer may hold stock with at the same time. */
 export const MAX_OPEN_UNPAID_ORDERS = 3;
@@ -41,6 +42,9 @@ export interface CreateOrderInput {
    * 'reserve': Reserves stock under `pending_payment` status until verified payment gateway capture (used by checkout HTTP endpoint).
    */
   mode?: 'commit' | 'reserve';
+  /** Coupons and promotions apply to 'reserve' (checkout) orders only. */
+  couponCode?: string;
+  contactEmail?: string;
 }
 
 export interface OrderPlacementResult {
@@ -54,6 +58,8 @@ export interface OrderPlacementResult {
   itemsSubtotalMinor: number;
   shippingTotalMinor: number;
   taxTotalMinor: number;
+  discountTotalMinor: number;
+  couponCode: string | null;
   grandTotalMinor: number;
   currency: string;
   packages: Array<{
@@ -89,14 +95,20 @@ export async function placeMultiVendorOrder(
   pool?: pg.Pool
 ): Promise<OrderPlacementResult> {
   const targetPool = pool || getDbPool();
-  const mode = input.mode ?? 'commit';
 
   if (!input.items || input.items.length === 0) {
     throw new ValidationError('Cannot create an order with empty items.');
   }
 
   return await withTransaction(
-    async (client) => {
+    (client) => placeOrderInTx(client, input),
+    { isolationLevel: 'READ COMMITTED' },
+    targetPool
+  );
+}
+
+async function placeOrderInTx(client: pg.PoolClient, input: CreateOrderInput): Promise<OrderPlacementResult> {
+      const mode = input.mode ?? 'commit';
       const orderId = `ord-${crypto.randomUUID().slice(0, 12)}`;
       let resolvedCurrency = input.currency || '';
       let itemsSubtotalMinor = 0;
@@ -280,7 +292,7 @@ export async function placeMultiVendorOrder(
 
       const finalCurrency = resolvedCurrency || 'USD';
       const deliveryMethod = input.deliveryMethod || 'standard';
-      const expressFeePerPkg = deliveryMethod === 'express' ? 1500 : 0;
+      const expressFeePerPkg = deliveryMethod === 'express' ? EXPRESS_FEE_PER_PACKAGE_MINOR : 0;
 
       // Authoritative shipping + tax computation (8.25% tax)
       let shippingTotalMinor = 0;
@@ -288,8 +300,20 @@ export async function placeMultiVendorOrder(
         const basePkgShipping = sellerItems.reduce((sum, s) => Math.max(sum, s.shippingCostMinor), 0);
         shippingTotalMinor += basePkgShipping + expressFeePerPkg;
       }
-      const taxTotalMinor = mode === 'reserve' ? Math.round(itemsSubtotalMinor * 0.0825) : 0;
-      const grandTotalMinor = itemsSubtotalMinor + shippingTotalMinor + taxTotalMinor;
+      const discounts =
+        mode === 'reserve'
+          ? await computeDiscounts(client, {
+              lines: [...itemsBySeller.values()].flat(),
+              customerId: input.customerId,
+              currency: finalCurrency,
+              couponCode: input.couponCode,
+              lock: true,
+            })
+          : null;
+      const discountTotalMinor = discounts?.discountTotalMinor ?? 0;
+      const taxTotalMinor =
+        mode === 'reserve' ? Math.round((itemsSubtotalMinor - discountTotalMinor) * TAX_RATE) : 0;
+      const grandTotalMinor = itemsSubtotalMinor - discountTotalMinor + shippingTotalMinor + taxTotalMinor;
 
       const orderStatus = mode === 'reserve' ? 'pending_payment' : 'confirmed';
       const paymentStatus = mode === 'reserve' ? 'pending_payment' : 'paid';
@@ -329,6 +353,28 @@ export async function placeMultiVendorOrder(
           deliveryMethod === 'express' ? '1-2 business days' : '3-5 business days',
         ]
       );
+
+      await client.query(
+        `UPDATE orders SET discount_total_minor = $2, coupon_code = $3, contact_email = $4 WHERE id = $1;`,
+        [orderId, discountTotalMinor, discounts?.coupon?.code ?? null, input.contactEmail?.toLowerCase() ?? null]
+      );
+
+      if (discounts?.coupon) {
+        await client.query(
+          `INSERT INTO coupon_redemptions (id, coupon_id, order_id, customer_id, discount_minor)
+           VALUES ($1, $2, $3, $4, $5);`,
+          [
+            `red-${crypto.randomUUID().slice(0, 12)}`,
+            discounts.coupon.id,
+            orderId,
+            input.customerId,
+            discounts.couponDiscountMinor,
+          ]
+        );
+        await client.query('UPDATE coupons SET current_usage_count = current_usage_count + 1 WHERE id = $1;', [
+          discounts.coupon.id,
+        ]);
+      }
 
       // Link inventory reservations to parent order now that orders row exists
       if (mode === 'reserve' && pendingReservationIds.length > 0) {
@@ -455,15 +501,56 @@ export async function placeMultiVendorOrder(
         itemsSubtotalMinor,
         shippingTotalMinor,
         taxTotalMinor,
+        discountTotalMinor,
+        couponCode: discounts?.coupon?.code ?? null,
         grandTotalMinor,
         currency: finalCurrency,
         packages: createdPackages,
         createdAt: new Date(),
       };
-    },
-    { isolationLevel: 'READ COMMITTED' },
-    targetPool
+}
+
+/** The order a customer already created under this idempotency key, if any. */
+async function findOrderByIdempotencyKey(
+  client: pg.PoolClient,
+  customerId: string,
+  key: string
+): Promise<OrderPlacementResult | null> {
+  const res = await client.query(
+    'SELECT * FROM orders WHERE customer_id = $1 AND idempotency_key = $2 LIMIT 1;',
+    [customerId, key]
   );
+  const o = res.rows[0];
+  if (!o) return null;
+  const pkgs = await client.query(
+    `SELECT id, seller_id, package_number, subtotal_minor, shipping_minor
+     FROM seller_packages WHERE order_id = $1 ORDER BY package_number;`,
+    [o.id]
+  );
+  return {
+    orderId: o.id,
+    customerId: o.customer_id,
+    status: o.status,
+    paymentStatus: o.payment_status,
+    fulfillmentStatus: o.fulfillment_status,
+    packageCount: pkgs.rows.length,
+    itemCount: Number(o.item_count),
+    itemsSubtotalMinor: Number(o.items_subtotal_minor),
+    shippingTotalMinor: Number(o.shipping_total_minor),
+    taxTotalMinor: Number(o.tax_total_minor),
+    discountTotalMinor: Number(o.discount_total_minor),
+    couponCode: o.coupon_code,
+    grandTotalMinor: Number(o.grand_total_minor),
+    currency: o.currency,
+    packages: pkgs.rows.map((p) => ({
+      packageId: p.id,
+      sellerId: p.seller_id,
+      packageNumber: p.package_number,
+      subtotalMinor: Number(p.subtotal_minor),
+      shippingMinor: Number(p.shipping_minor),
+    })),
+    createdAt: new Date(o.created_at),
+  };
 }
 
 /**
@@ -478,6 +565,8 @@ export async function placeOrderFromCustomerCart(
     paymentMethod: string;
     idempotencyKey?: string;
     addressId?: string;
+    couponCode?: string;
+    contactEmail?: string;
   },
   pool?: pg.Pool
 ): Promise<OrderPlacementResult> {
@@ -507,61 +596,83 @@ export async function placeOrderFromCustomerCart(
 
   await sweepStaleReservations(targetPool);
 
-  // Resolve persisted cart items
-  const cartRes = await targetPool.query<{ id: string; currency: string }>(
-    `SELECT id, currency FROM carts
-     WHERE customer_id = $1 AND status = 'active' AND expires_at > NOW()
-     LIMIT 1;`,
-    [params.customerId]
-  );
+  // One transaction: the cart is read, ordered and emptied while locked, so two
+  // concurrent checkouts cannot both turn it into an order.
+  return await withTransaction(
+    async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1));', [`checkout:${params.customerId}`]);
 
-  if (cartRes.rows.length === 0) {
-    throw new ValidationError('Active shopping cart is empty.');
-  }
+      if (params.idempotencyKey) {
+        const existing = await findOrderByIdempotencyKey(client, params.customerId, params.idempotencyKey);
+        if (existing) return existing;
+      }
 
-  const cartId = cartRes.rows[0]!.id;
-  const cartItemsRes = await targetPool.query<{
-    offer_id: string;
-    product_id: string;
-    seller_id: string;
-    variant_id: string;
-    quantity: number;
-  }>(
-    // Same filter as the cart view, so the order matches what the shopper sees
-    `SELECT ci.offer_id, ci.product_id, ci.seller_id, ci.variant_id, ci.quantity
-     FROM cart_items ci
-     JOIN seller_offers so ON so.id = ci.offer_id
-     JOIN products p ON p.id = so.product_id
-     WHERE ci.cart_id = $1 AND ${visibleProductSql('p')} AND ${approvedSellerSql('so')};`,
-    [cartId]
-  );
+      const settings = await client.query<{ maintenance_mode: boolean }>(
+        "SELECT maintenance_mode FROM platform_settings WHERE id = 'default';"
+      );
+      if (settings.rows[0]?.maintenance_mode) {
+        throw new AppError('Checkout is paused for maintenance. Please try again later.', 503, 'MAINTENANCE_MODE');
+      }
 
-  if (cartItemsRes.rows.length === 0) {
-    throw new ValidationError('Cannot place order with an empty cart.');
-  }
+      const cartRes = await client.query<{ id: string; currency: string }>(
+        `SELECT id, currency FROM carts
+         WHERE customer_id = $1 AND status = 'active' AND expires_at > NOW()
+         LIMIT 1
+         FOR UPDATE;`,
+        [params.customerId]
+      );
 
-  const orderResult = await placeMultiVendorOrder(
-    {
-      customerId: params.customerId,
-      items: cartItemsRes.rows.map((r) => ({
-        offerId: r.offer_id,
-        productId: r.product_id,
-        sellerId: r.seller_id,
-        variantId: r.variant_id,
-        quantity: r.quantity,
-      })),
-      shippingAddress: resolvedAddress,
-      paymentMethod: params.paymentMethod,
-      currency: cartRes.rows[0]!.currency || 'USD',
-      deliveryMethod: params.deliveryMethod,
-      idempotencyKey: params.idempotencyKey,
-      mode: 'reserve',
+      if (cartRes.rows.length === 0) {
+        throw new ValidationError('Active shopping cart is empty.');
+      }
+
+      const cartId = cartRes.rows[0]!.id;
+      const cartItemsRes = await client.query<{
+        id: string;
+        offer_id: string;
+        product_id: string;
+        seller_id: string;
+        variant_id: string;
+        quantity: number;
+      }>(
+        // Same filter as the cart view, so the order matches what the shopper sees
+        `SELECT ci.id, ci.offer_id, ci.product_id, ci.seller_id, ci.variant_id, ci.quantity
+         FROM cart_items ci
+         JOIN seller_offers so ON so.id = ci.offer_id
+         JOIN products p ON p.id = so.product_id
+         WHERE ci.cart_id = $1 AND ${visibleProductSql('p')} AND ${approvedSellerSql('so')}
+         FOR UPDATE OF ci;`,
+        [cartId]
+      );
+
+      if (cartItemsRes.rows.length === 0) {
+        throw new ValidationError('Cannot place order with an empty cart.');
+      }
+
+      const orderResult = await placeOrderInTx(client, {
+        customerId: params.customerId,
+        items: cartItemsRes.rows.map((r) => ({
+          offerId: r.offer_id,
+          productId: r.product_id,
+          sellerId: r.seller_id,
+          variantId: r.variant_id,
+          quantity: r.quantity,
+        })),
+        shippingAddress: resolvedAddress,
+        paymentMethod: params.paymentMethod,
+        currency: cartRes.rows[0]!.currency || 'USD',
+        deliveryMethod: params.deliveryMethod,
+        idempotencyKey: params.idempotencyKey,
+        couponCode: params.couponCode,
+        contactEmail: params.contactEmail,
+        mode: 'reserve',
+      });
+
+      await client.query('DELETE FROM cart_items WHERE id = ANY($1);', [cartItemsRes.rows.map((r) => r.id)]);
+
+      return orderResult;
     },
+    { isolationLevel: 'READ COMMITTED' },
     targetPool
   );
-
-  // Clear persisted cart after order placement succeeds
-  await targetPool.query('DELETE FROM cart_items WHERE cart_id = $1;', [cartId]);
-
-  return orderResult;
 }

@@ -1,21 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminSellersView } from '@/features/admin';
+import { AdminLayout, AdminSellersView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Merchant Oversight | Admin Platform',
-  description: 'Manage seller applications, enterprise stores, and merchant status moderation.',
+  title: 'Sellers | Aureon Admin',
+  description: 'Approve, reject or suspend stores.',
 };
 
-export default function AdminSellersPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="sellers:read">
-      <AdminLayout
-        title="Merchant Management & Verification"
-        subtitle="Review applications, oversee seller credentials, and enforce marketplace standards."
-      >
-        <AdminSellersView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Sellers" subtitle="Approve, reject or suspend stores.">
+      <AdminSellersView />
+    </AdminLayout>
   );
 }

@@ -23,6 +23,7 @@ import {
 import { useCart } from '@/features/cart';
 import { useI18n } from '@/lib/i18n';
 import { formatMoneyMinor, addMoney, createMoney } from '@/domains/catalog/utils/money';
+import type { Money } from '@/domains/catalog/types/pricing';
 import { Button } from '@/components/ui/button/button';
 import { CheckoutFormSchema } from '@/domains/checkout/schemas/checkout.schema';
 import type {
@@ -34,6 +35,22 @@ import type {
 
 import { savePlacedOrderToStorage } from '@/domains/customer/utils/orders';
 import { buildApiHeaders } from '@/lib/http/csrf';
+import { useAuth } from '@/features/auth/context/auth-context';
+import { postJson, type ApiFailure } from '@/components/forms/public-form';
+import { CheckoutPayment } from './checkout-payment';
+
+interface Quote {
+  promotionDiscount?: Money;
+  couponDiscount?: Money;
+  discountTotal?: Money;
+  taxTotal?: Money;
+  grandTotal?: Money;
+}
+
+const newIdempotencyKey = (): string =>
+  typeof crypto !== 'undefined' && crypto.randomUUID
+    ? `chk-${crypto.randomUUID()}`
+    : `chk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 export function CheckoutPageView(): React.JSX.Element {
   const { cart, items, sellerGroups, itemCount, subtotal, shippingTotal, clearCart } = useCart();
@@ -61,11 +78,59 @@ export function CheckoutPageView(): React.JSX.Element {
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState<boolean>(false);
   const [confirmedOrder, setConfirmedOrder] = React.useState<CheckoutOrderResult | null>(null);
-  const idempotencyKeyRef = React.useRef<string>(
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? `chk-${crypto.randomUUID()}`
-      : `chk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-  );
+  const idempotencyKeyRef = React.useRef<string>(newIdempotencyKey());
+
+  const { customer, isLoading: authLoading } = useAuth();
+  const [couponInput, setCouponInput] = React.useState('');
+  const [couponCode, setCouponCode] = React.useState<string | null>(null);
+  const [couponError, setCouponError] = React.useState<string | null>(null);
+  const [quote, setQuote] = React.useState<Quote | null>(null);
+
+  React.useEffect(() => {
+    if (!customer) return;
+    setFormData((prev) =>
+      prev.contact.email
+        ? prev
+        : {
+            ...prev,
+            contact: { ...prev.contact, fullName: `${customer.firstName} ${customer.lastName}`.trim(), email: customer.email },
+          }
+    );
+  }, [customer]);
+
+  // Server prices (discounts, tax) once the address is complete.
+  React.useEffect(() => {
+    if (!customer || !CheckoutFormSchema.safeParse(formData).success || items.length === 0) {
+      setQuote(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      postJson<Quote>('/api/checkout/validate', {
+        ...formData,
+        ...(couponCode ? { couponCode } : {}),
+      })
+        .then(setQuote)
+        .catch(() => setQuote(null));
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [customer, formData, couponCode, items]);
+
+  const applyCoupon = async (): Promise<void> => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    setCouponError(null);
+    try {
+      const data = await postJson<Quote>('/api/coupons/validate', { code });
+      setCouponCode(code);
+      setQuote((prev) => ({ ...prev, ...data, grandTotal: undefined, taxTotal: undefined }));
+      setFormData((prev) => ({ ...prev }));
+    } catch (error) {
+      setCouponCode(null);
+      setCouponError(
+        customer ? (error as ApiFailure).message : 'Sign in to use a coupon.'
+      );
+    }
+  };
 
   // Delivery method fee calculation (Standard: base shipping; Express: +$15.00 per package)
   const isExpress = formData.deliveryMethod === 'express';
@@ -134,6 +199,7 @@ export function CheckoutPageView(): React.JSX.Element {
           contact: formData.contact,
           shipping: formData.shipping,
           deliveryMethod: formData.deliveryMethod,
+          ...(couponCode ? { couponCode } : {}),
           paymentMethod: 'credit_card',
           idempotencyKey: idempotencyKeyRef.current,
         }),
@@ -146,6 +212,10 @@ export function CheckoutPageView(): React.JSX.Element {
             ? 'Please sign in to your account before placing an order.'
             : payload?.error || `Failed to place order (HTTP ${response.status}).`;
         setSubmitError(errMsg);
+        // A corrected request must not reuse the rejected attempt's key.
+        if (response.status >= 400 && response.status < 500) {
+          idempotencyKeyRef.current = newIdempotencyKey();
+        }
         setIsSubmitting(false);
         return;
       }
@@ -272,6 +342,23 @@ export function CheckoutPageView(): React.JSX.Element {
                 {formatMoneyMinor(confirmedOrder.shippingTotal, { locale: formatLocale })}
               </span>
             </div>
+            {confirmedOrder.grandTotal.amountMinor !==
+              confirmedOrder.itemsSubtotal.amountMinor + confirmedOrder.shippingTotal.amountMinor && (
+              <div className="flex justify-between">
+                <span>Tax and discounts:</span>
+                <span className="font-semibold text-fg-primary tabular-nums">
+                  {formatMoneyMinor(
+                    createMoney(
+                      confirmedOrder.grandTotal.amountMinor -
+                        confirmedOrder.itemsSubtotal.amountMinor -
+                        confirmedOrder.shippingTotal.amountMinor,
+                      confirmedOrder.currency
+                    ),
+                    { locale: formatLocale }
+                  )}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-base font-extrabold text-fg-primary pt-2 border-t border-border-subtle">
               <span>{t('cart.grandTotal')}:</span>
               <span className="tabular-nums text-primary">
@@ -280,10 +367,7 @@ export function CheckoutPageView(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Demo Disclaimer */}
-          <div className="rounded-lg bg-surface-muted p-3 text-2xs text-fg-subtle leading-relaxed">
-            {t('checkout.demoNotice')}
-          </div>
+          <CheckoutPayment orderId={confirmedOrder.orderId} />
 
           <div className="pt-2 text-center">
             <Link href="/products">
@@ -325,9 +409,18 @@ export function CheckoutPageView(): React.JSX.Element {
           {t('checkout.title')}
         </h1>
         <p className="text-xs sm:text-sm text-fg-muted mt-1">
-          Complete your contact and delivery information to simulate order placement.
+          Enter your contact and delivery details. Taxes and discounts are confirmed by the server.
         </p>
       </div>
+
+      {!authLoading && !customer && (
+        <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-fg-secondary">
+          <span>You need to be signed in to place an order.</span>
+          <Link href="/login?redirect=/checkout" className="font-semibold text-primary underline">
+            Sign in
+          </Link>
+        </div>
+      )}
 
       {/* Multi-Vendor Packaging Notice */}
       {sellerGroups.length > 1 && (
@@ -657,6 +750,7 @@ export function CheckoutPageView(): React.JSX.Element {
                             src={item.imageUrl}
                             alt={itemTitle}
                             fill
+                            sizes="64px"
                             className="object-cover"
                           />
                         )}
@@ -676,6 +770,44 @@ export function CheckoutPageView(): React.JSX.Element {
                   </div>
                 );
               })}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex gap-2">
+                <input
+                  aria-label="Coupon code"
+                  placeholder="Coupon code"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void applyCoupon();
+                    }
+                  }}
+                  className="min-w-0 flex-1 rounded-lg border border-border-default bg-surface px-3 py-2 text-sm text-fg-primary"
+                />
+                <Button type="button" variant="secondary" size="sm" onClick={() => void applyCoupon()}>
+                  Apply
+                </Button>
+              </div>
+              {couponError && <p role="alert" className="text-xs text-destructive">{couponError}</p>}
+              {couponCode && (
+                <p className="flex justify-between text-xs text-success">
+                  <span>{couponCode} applied</span>
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      setCouponCode(null);
+                      setCouponInput('');
+                      setQuote(null);
+                    }}
+                  >
+                    Remove
+                  </button>
+                </p>
+              )}
             </div>
 
             {/* Cost Breakdown */}
@@ -698,10 +830,27 @@ export function CheckoutPageView(): React.JSX.Element {
                 </span>
               </div>
 
+              {quote?.discountTotal && quote.discountTotal.amountMinor > 0 && (
+                <div className="flex justify-between pt-2.5 text-success">
+                  <span>Discounts:</span>
+                  <span className="tabular-nums">
+                    -{formatMoneyMinor(quote.discountTotal, { locale: formatLocale })}
+                  </span>
+                </div>
+              )}
+              {quote?.taxTotal && (
+                <div className="flex justify-between pt-2.5 text-fg-muted">
+                  <span>Tax:</span>
+                  <span className="tabular-nums">
+                    {formatMoneyMinor(quote.taxTotal, { locale: formatLocale })}
+                  </span>
+                </div>
+              )}
+
               <div className="flex justify-between items-baseline pt-2.5 text-base font-extrabold text-fg-primary">
                 <span>{t('cart.grandTotal')}:</span>
                 <span className="text-xl tabular-nums text-primary">
-                  {formatMoneyMinor(effectiveGrandTotal, { locale: formatLocale })}
+                  {formatMoneyMinor(quote?.grandTotal ?? effectiveGrandTotal, { locale: formatLocale })}
                 </span>
               </div>
             </div>

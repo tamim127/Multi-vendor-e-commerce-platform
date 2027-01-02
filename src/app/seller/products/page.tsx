@@ -3,17 +3,13 @@ import type { Metadata } from 'next';
 import { SellerLayout, SellerProductsView } from '@/features/seller';
 
 export const metadata: Metadata = {
-  title: 'Products & Offers | Marketplace Seller Central',
-  description:
-    'Manage commercial offers, Buy Box status, and pricing for canonical catalog products.',
+  title: 'Listings | Aureon Seller Console',
+  description: 'Create listings and change prices.',
 };
 
-export default function SellerProductsPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <SellerLayout
-      title="Products & Commercial Offers"
-      subtitle="List and adjust prices, conditions, and stock for marketplace products."
-    >
+    <SellerLayout title="Listings" subtitle="Create listings and change prices.">
       <SellerProductsView />
     </SellerLayout>
   );

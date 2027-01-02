@@ -1,29 +1,18 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminOrderDetailView } from '@/features/admin';
+import { AdminLayout, AdminOrderDetailView } from '@/features/admin';
 
-interface PageProps {
-  params: Promise<{ orderId: string }>;
-}
+export const metadata: Metadata = { title: 'Order details | Aureon Admin' };
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { orderId } = await params;
-  return {
-    title: `Order #${orderId} | Admin Oversight`,
-    description: `Order supervision, split vendor fulfillment, and audit timeline for #${orderId}.`,
-  };
-}
-
-export default async function AdminOrderDetailPage({
+export default async function Page({
   params,
-}: PageProps): Promise<React.JSX.Element> {
+}: {
+  params: Promise<{ orderId: string }>;
+}): Promise<React.JSX.Element> {
   const { orderId } = await params;
-
   return (
-    <AdminGuard requiredPermission="orders:read">
-      <AdminLayout>
-        <AdminOrderDetailView orderId={orderId} />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Order details">
+      <AdminOrderDetailView orderId={decodeURIComponent(orderId)} />
+    </AdminLayout>
   );
 }

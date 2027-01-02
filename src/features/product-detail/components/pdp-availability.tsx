@@ -67,9 +67,9 @@ export function PdpAvailability({ selectedOffer }: PdpAvailabilityProps): React.
       <div className="flex items-center gap-2 font-semibold">
         {isPermittedBackorder ? (
           <>
-            <Clock className="size-4 text-amber-500" />
+            <Clock className="size-4 text-primary" />
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-              <span className="text-amber-600 dark:text-amber-400 font-bold">
+              <span className="text-primary font-bold">
                 {t('pdp.backorder')}
               </span>
               {inventory.restockDate && (

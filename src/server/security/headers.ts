@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 
 /**
  * Standard enterprise HTTP security headers according to OWASP Top 10 guidelines.
@@ -8,18 +8,12 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   // Deny clickjacking
   'X-Frame-Options': 'DENY',
-  // XSS Auditor
-  'X-XSS-Protection': '1; mode=block',
-  // Referrer Policy
+  // The legacy XSS auditor is itself exploitable; disable it and rely on the CSP
+  'X-XSS-Protection': '0',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  // Permissions Policy
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self), payment=(self)',
-  // Strict Transport Security (HSTS)
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
-  // Cross-Origin Resource Sharing Baseline
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-correlation-id, x-csrf-token',
+  // No CORS headers: the API is same-origin only.
 };
 
 /**

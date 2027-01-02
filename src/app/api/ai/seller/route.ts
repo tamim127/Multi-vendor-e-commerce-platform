@@ -3,6 +3,10 @@ import { SellerAiToolsInputSchema } from '@/domains/ai/schemas/seller-ai.schema'
 import { getAIProvider } from '@/domains/ai/providers/factory';
 import { appLogger } from '@/lib/observability/logger';
 import { extractOrGenerateCorrelationId } from '@/lib/observability/request-context';
+import { requireSellerAccess } from '@/server/auth/auth-middleware';
+import { enforceRateLimit } from '@/server/security/rate-limiter';
+import { handleApiError, readJsonBody } from '@/server/security/http';
+import { enforceAiDailyBudget } from '../budget';
 import { AIError } from '@/domains/ai/utils/error-normalizer';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +16,11 @@ export async function POST(request: Request): Promise<NextResponse> {
   const logger = appLogger.child({ correlationId, endpoint: '/api/ai/seller' });
 
   try {
-    const body = await request.json();
+    const { auth } = await requireSellerAccess(request);
+    await enforceRateLimit(request, { name: 'ai_seller', maxRequests: 20, windowSeconds: 60, subject: auth.customer.id });
+    await enforceAiDailyBudget(request);
+
+    const body = await readJsonBody(request, 32_768);
     const parsed = SellerAiToolsInputSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -42,7 +50,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       logger.error(`AI provider error: ${err.message}`, { code: err.code });
       return NextResponse.json(
         {
-          error: err.message,
+          error: err.code === 'UNKNOWN_ERROR' ? 'The AI request failed.' : err.message,
           code: err.code,
           isRetryable: err.isRetryable,
         },
@@ -50,14 +58,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    logger.error('Unhandled seller AI error', {}, err);
-    return NextResponse.json(
-      {
-        error: 'Failed to generate seller suggestions.',
-        code: 'UNKNOWN_ERROR',
-      },
-      { status: 500 }
-    );
+    return handleApiError(request, err, 'POST /api/ai/seller');
   }
 }
-

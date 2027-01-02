@@ -8,7 +8,7 @@
  * to preserve Phase 2C (Reusable Product Card System) boundaries.
  */
 
-export * from './repository';
+export type * from './repository';
 export * from './hooks/use-product-discovery';
 export * from './hooks/use-catalog-url-state';
 export * from './components/product-discovery-page';

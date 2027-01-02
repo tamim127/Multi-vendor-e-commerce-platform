@@ -34,6 +34,6 @@ export const AdminAuditLogEntrySchema: z.ZodType<AdminAuditLogEntry> = z.object(
   action: z.string().min(1),
   targetType: AuditTargetTypeSchema,
   targetId: z.string().min(1),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   outcome: z.enum(['success', 'failure', 'denied']),
 });

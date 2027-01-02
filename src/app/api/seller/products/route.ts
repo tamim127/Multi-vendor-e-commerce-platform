@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSellerAccess } from '@/server/auth/auth-middleware';
 import { createSellerOfferListing, listSellerOffers } from '@/server/seller/seller-service';
@@ -15,6 +15,7 @@ const CreateProductOfferSchema = z.object({
   currency: z.string().length(3).default('USD'),
   stockQuantity: z.number().int().min(0).default(10),
   categoryId: z.string().optional(),
+  brandId: z.string().optional(),
   description: z.string().optional(),
   imageUrl: z.string().url().optional(),
 });

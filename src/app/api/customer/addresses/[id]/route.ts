@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuth } from '@/server/auth/auth-middleware';
 import { deleteCustomerAddress, updateCustomerAddress } from '@/server/customer/customer-service';
@@ -12,14 +12,14 @@ interface RouteContext {
 
 const AddressPatchSchema = z.object({
   label: z.enum(['home', 'work', 'other']).optional(),
-  fullName: z.string().min(2).optional(),
-  streetAddress: z.string().min(5).optional(),
-  streetAddress2: z.string().optional(),
-  city: z.string().min(2).optional(),
-  stateOrProvince: z.string().min(2).optional(),
-  postalCode: z.string().min(3).optional(),
+  fullName: z.string().min(2).max(255).optional(),
+  streetAddress: z.string().min(5).max(500).optional(),
+  streetAddress2: z.string().max(500).optional(),
+  city: z.string().min(2).max(128).optional(),
+  stateOrProvince: z.string().min(2).max(128).optional(),
+  postalCode: z.string().min(3).max(32).optional(),
   countryCode: z.string().min(2).max(8).optional(),
-  phoneNumber: z.string().min(6).optional(),
+  phoneNumber: z.string().min(6).max(64).optional(),
   isDefaultShipping: z.boolean().optional(),
   isDefaultBilling: z.boolean().optional(),
 });

@@ -46,7 +46,7 @@ export function PlpPagination({
   return (
     <nav
       aria-label="Pagination"
-      className="mt-10 flex items-center justify-center gap-2 border-t border-border-subtle pt-6"
+      className="mt-10 flex flex-wrap items-center justify-center gap-2 border-t border-border-subtle pt-6"
     >
       {/* Previous Page */}
       <Button
@@ -63,7 +63,7 @@ export function PlpPagination({
       </Button>
 
       {/* Numbered Page Buttons with Ellipsis */}
-      <div className="flex items-center gap-1">
+      <div className="order-first flex w-full flex-wrap items-center justify-center gap-1 sm:order-none sm:w-auto">
         {visiblePages.map((item, idx) => {
           if (item === 'ellipsis') {
             return (
@@ -84,7 +84,7 @@ export function PlpPagination({
               size="sm"
               onClick={() => onPageChange(item)}
               className={`min-h-[44px] min-w-[44px] font-mono text-sm ${
-                isCurrent ? 'font-bold bg-amber-400 text-slate-950 hover:bg-amber-300' : ''
+                isCurrent ? 'font-bold bg-accent text-accent-foreground hover:bg-accent' : ''
               }`}
               aria-current={isCurrent ? 'page' : undefined}
             >

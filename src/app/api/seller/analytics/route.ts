@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { requireSellerAccess } from '@/server/auth/auth-middleware';
 import { getSellerRealAnalytics } from '@/server/seller/seller-service';
 import { apiSuccess, handleApiError } from '@/server/security/http';

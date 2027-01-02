@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { requireAuth } from '@/server/auth/auth-middleware';
 import { listCustomerOrders } from '@/server/customer/customer-service';
 import { apiSuccess, handleApiError } from '@/server/security/http';

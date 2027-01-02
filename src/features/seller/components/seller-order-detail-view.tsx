@@ -1,364 +1,110 @@
 'use client';
 
-/**
- * ==============================================================================
- * SELLER ORDER PACKAGE DETAIL VIEW
- * ==============================================================================
- * Deep inspection of a single seller-specific fulfillment package.
- * Line items, customer shipping address, tracking info, and dispatch triggers.
- */
-
-import React, { useState } from 'react';
+import * as React from 'react';
 import Link from 'next/link';
-import { useSeller } from '../context/seller-context';
-import { formatMoneyMinor } from '@/domains/catalog/utils/money';
-import { DispatchPackageSchema } from '@/domains/seller/schemas/inventory.schema';
-import { useI18n } from '@/lib/i18n';
+import { ArrowLeft, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/button/button';
-import { Spinner } from '@/components/ui/spinner/spinner';
-import {
-  Truck,
-  ArrowLeft,
-  MapPin,
-  Clock,
-  CheckCircle2,
-  Package,
-  Calendar,
-  Send,
-  X,
-} from 'lucide-react';
+import { EmptyState } from '@/components/ui/page/page';
+import { useApi } from '@/features/console/api';
+import { Facts, formatDate, humanize, money, Panel, QueryView, StatusBadge } from '@/features/console/ui';
+import { useActiveStore } from '../context/active-store';
+import { FulfilmentActions } from './fulfilment-actions';
+import type { SellerPackageDetail } from './seller-types';
 
-export interface SellerOrderDetailViewProps {
-  orderId: string;
-}
-
-export function SellerOrderDetailView({ orderId }: SellerOrderDetailViewProps): React.JSX.Element {
-  const { packages, dispatchPackage } = useSeller();
-  const { t } = useI18n();
-
-  // Find package by packageId or parent orderId
-  const targetPackage = packages.find((p) => p.packageId === orderId || p.orderId === orderId);
-
-  // Dispatch Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [carrier, setCarrier] = useState('FedEx Ground');
-  const [trackingNumber, setTrackingNumber] = useState(`TRK-${Date.now().toString().slice(-8)}`);
-  const [notes, setNotes] = useState('');
-  const [dispatching, setDispatching] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
-
-  if (!targetPackage) {
-    return (
-      <div className="rounded-2xl border border-border bg-card p-12 text-center">
-        <Package className="mx-auto h-12 w-12 text-muted-foreground/60" />
-        <h2 className="mt-4 text-xl font-bold text-foreground">Package Not Found</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          No seller fulfillment package matching &quot;{orderId}&quot; exists.
-        </p>
-        <div className="mt-6">
-          <Button asChild variant="tertiary">
-            <Link href="/seller/orders">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to Seller Orders
-            </Link>
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const handleDispatch = async (e: React.FormEvent): Promise<void> => {
-    e.preventDefault();
-    setModalError(null);
-
-    const payload = {
-      packageId: targetPackage.packageId,
-      carrier,
-      trackingNumber,
-      notes: notes || undefined,
-    };
-
-    const validation = DispatchPackageSchema.safeParse(payload);
-    if (!validation.success) {
-      setModalError(validation.error.issues[0]?.message || 'Invalid dispatch info');
-      return;
-    }
-
-    setDispatching(true);
-    try {
-      await dispatchPackage(validation.data);
-      setIsModalOpen(false);
-    } catch (err: unknown) {
-      setModalError(err instanceof Error ? err.message : 'Failed to dispatch package');
-    } finally {
-      setDispatching(false);
-    }
-  };
+export function SellerOrderDetailView({ orderId }: { orderId: string }): React.JSX.Element {
+  const { apiPath } = useActiveStore();
+  const query = useApi<SellerPackageDetail>(apiPath(`/api/seller/orders/${encodeURIComponent(orderId)}`));
 
   return (
-    <div className="space-y-6">
-      {/* Top Bar Navigation */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <Button asChild variant="ghost" size="sm" className="w-fit text-xs">
-          <Link href="/seller/orders">
-            <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-            Back to Orders
-          </Link>
-        </Button>
-
-        {targetPackage.status === 'unfulfilled' && (
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setIsModalOpen(true)}
-            className="text-xs"
-          >
-            <Send className="mr-1.5 h-3.5 w-3.5" />
-            {t('seller.dispatchOrder')}
-          </Button>
-        )}
-      </div>
-
-      {/* Package Header Card */}
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-foreground font-mono">
-                {targetPackage.packageId}
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  targetPackage.status === 'delivered'
-                    ? 'bg-emerald-500/10 text-emerald-600'
-                    : targetPackage.status === 'shipped'
-                      ? 'bg-blue-500/10 text-blue-600'
-                      : 'bg-amber-500/10 text-amber-600'
-                }`}
+    <div className="space-y-4">
+      <Button asChild variant="ghost" size="lg" className="-ms-3">
+        <Link href="/seller/orders">
+          <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />
+          Back to orders
+        </Link>
+      </Button>
+      {query.error?.status === 404 ? (
+        <EmptyState icon={Truck} title="Package not found" description={`Your store has no package ${orderId}.`} />
+      ) : (
+        <QueryView query={query}>
+          {(pkg) => (
+            <div className="space-y-6">
+              <Panel
+                title={pkg.packageNumber}
+                description={`Order ${pkg.orderId}, ${formatDate(pkg.createdAt, true)}`}
+                actions={<FulfilmentActions pkg={pkg} onChanged={query.reload} />}
               >
-                {targetPackage.status === 'delivered' ? (
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                ) : targetPackage.status === 'shipped' ? (
-                  <Truck className="h-3.5 w-3.5" />
+                <div className="flex flex-wrap gap-2">
+                  <StatusBadge status={pkg.status} />
+                  <StatusBadge status={pkg.paymentStatus} />
+                </div>
+              </Panel>
+              <div className="grid gap-6 lg:grid-cols-2">
+                <Panel title="Items">
+                  <ul className="divide-y divide-border-subtle text-sm">
+                    {pkg.items.map((i) => (
+                      <li key={i.id} className="flex justify-between gap-3 py-3">
+                        <span className="min-w-0">
+                          <span className="block font-medium">{i.title}</span>
+                          <span className="text-xs text-fg-muted">
+                            {i.sku} · {i.quantity} × {money(i.unitPrice)}
+                          </span>
+                        </span>
+                        <span className="font-semibold tabular-nums">{money(i.lineTotal)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Facts items={[['Subtotal', money(pkg.subtotal)], ['Total', money(pkg.grandTotal)]]} />
+                </Panel>
+                <Panel title="Delivery">
+                  {pkg.shippingAddress ? (
+                    <address className="text-sm not-italic leading-relaxed text-fg-secondary">
+                      <strong className="block text-fg-primary">{pkg.shippingAddress['name'] ?? pkg.shippingAddress['fullName']}</strong>
+                      {pkg.shippingAddress['address'] ?? pkg.shippingAddress['street']}
+                      <br />
+                      {pkg.shippingAddress['city']}, {pkg.shippingAddress['state']} {pkg.shippingAddress['postalCode']}
+                      <br />
+                      {pkg.shippingAddress['country']}
+                      {pkg.shippingAddress['phone'] && (
+                        <>
+                          <br />
+                          {pkg.shippingAddress['phone']}
+                        </>
+                      )}
+                    </address>
+                  ) : (
+                    <p className="text-sm text-fg-muted">The address is shown once the order is paid.</p>
+                  )}
+                  <div className="mt-4">
+                    <Facts
+                      items={[
+                        ['Method', humanize(pkg.deliveryMethod)],
+                        ['Carrier', pkg.carrier ?? '-'],
+                        ['Tracking number', pkg.trackingNumber ?? '-'],
+                      ]}
+                    />
+                  </div>
+                </Panel>
+              </div>
+              <Panel title="History">
+                {pkg.history.length === 0 ? (
+                  <p className="text-sm text-fg-muted">No status changes yet.</p>
                 ) : (
-                  <Clock className="h-3.5 w-3.5" />
+                  <ol className="space-y-3 text-sm">
+                    {pkg.history.map((h) => (
+                      <li key={`${h.at}-${h.to}`} className="flex flex-wrap justify-between gap-2">
+                        <span>
+                          {humanize(h.from)} to <strong>{humanize(h.to)}</strong>
+                        </span>
+                        <span className="text-fg-muted">{formatDate(h.at, true)}</span>
+                      </li>
+                    ))}
+                  </ol>
                 )}
-                {targetPackage.status.toUpperCase()}
-              </span>
+              </Panel>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Marketplace Master Order ID:{' '}
-              <span className="font-mono">{targetPackage.orderId}</span>
-            </p>
-          </div>
-
-          <div className="flex items-center gap-4 text-xs text-muted-foreground">
-            <div className="flex items-center gap-1">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <span>Placed: {new Date(targetPackage.orderCreatedAt).toLocaleString()}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Package Items & Summary */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Items List */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
-            <div className="border-b border-border bg-muted/30 px-6 py-3.5 text-xs font-semibold uppercase text-muted-foreground">
-              Package Line Items ({targetPackage.items.length})
-            </div>
-            <div className="divide-y divide-border/60">
-              {targetPackage.items.map((item) => (
-                <div
-                  key={item.variantId || item.productId}
-                  className="p-6 flex items-center justify-between"
-                >
-                  <div>
-                    <h4 className="font-semibold text-foreground text-sm">{item.title.en}</h4>
-                    <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
-                      <span className="font-mono">Product: {item.productId}</span>
-                      <span>Qty: {item.quantity}</span>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <div className="font-bold text-foreground text-sm">
-                      {formatMoneyMinor(item.lineTotal)}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {formatMoneyMinor(item.unitPrice)} each
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Shipping Address & Fulfillment Summary */}
-        <div className="space-y-6">
-          {/* Destination */}
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
-            <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-              <MapPin className="h-4 w-4 text-primary" />
-              <h3 className="text-sm font-semibold text-foreground">Shipping Destination</h3>
-            </div>
-            <div className="mt-4 text-xs space-y-1 text-muted-foreground">
-              <p className="font-semibold text-foreground text-sm">
-                {targetPackage.shippingAddress.fullName}
-              </p>
-              <p>{targetPackage.shippingAddress.street}</p>
-              {targetPackage.shippingAddress.street2 && (
-                <p>{targetPackage.shippingAddress.street2}</p>
-              )}
-              <p>
-                {targetPackage.shippingAddress.city}, {targetPackage.shippingAddress.state}{' '}
-                {targetPackage.shippingAddress.postalCode}
-              </p>
-              <p className="font-semibold">{targetPackage.shippingAddress.country}</p>
-              {targetPackage.shippingAddress.phone && (
-                <p className="pt-2 text-foreground">Phone: {targetPackage.shippingAddress.phone}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Fulfillment Tracking */}
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
-            <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-              <Truck className="h-4 w-4 text-primary" />
-              <h3 className="text-sm font-semibold text-foreground">Fulfillment & Tracking</h3>
-            </div>
-            <div className="mt-4 text-xs space-y-2">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Fulfillment Status:</span>
-                <span className="font-semibold capitalize text-foreground">
-                  {targetPackage.status}
-                </span>
-              </div>
-              {targetPackage.carrier && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Carrier:</span>
-                  <span className="font-semibold text-foreground">{targetPackage.carrier}</span>
-                </div>
-              )}
-              {targetPackage.trackingNumber && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Tracking Number:</span>
-                  <span className="font-mono font-semibold text-primary">
-                    {targetPackage.trackingNumber}
-                  </span>
-                </div>
-              )}
-              {targetPackage.dispatchedAt && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Dispatched:</span>
-                  <span className="text-foreground">
-                    {new Date(targetPackage.dispatchedAt).toLocaleString()}
-                  </span>
-                </div>
-              )}
-              <div className="pt-3 border-t border-border flex justify-between text-sm font-bold">
-                <span>Package Total:</span>
-                <span className="text-foreground">{formatMoneyMinor(targetPackage.subtotal)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Dispatch Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="text-base font-bold text-foreground">Fulfill & Dispatch Package</h3>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleDispatch} className="mt-4 space-y-4">
-              {modalError && (
-                <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-                  {modalError}
-                </div>
-              )}
-
-              <div>
-                <label
-                  htmlFor="modalCarrier"
-                  className="block text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  Shipping Carrier *
-                </label>
-                <select
-                  id="modalCarrier"
-                  value={carrier}
-                  onChange={(e) => setCarrier(e.target.value)}
-                  className="mt-1 block w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  <option value="FedEx Ground">FedEx Ground</option>
-                  <option value="UPS Next Day Air">UPS Next Day Air</option>
-                  <option value="DHL Express Worldwide">DHL Express Worldwide</option>
-                  <option value="USPS Priority Mail">USPS Priority Mail</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="modalTracking"
-                  className="block text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  Carrier Tracking Number *
-                </label>
-                <input
-                  id="modalTracking"
-                  type="text"
-                  value={trackingNumber}
-                  onChange={(e) => setTrackingNumber(e.target.value)}
-                  className="mt-1 block w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="modalNotes"
-                  className="block text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  Internal Notes
-                </label>
-                <textarea
-                  id="modalNotes"
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="mt-1 block w-full rounded-xl border border-input bg-background p-2.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-border">
-                <Button
-                  type="button"
-                  variant="tertiary"
-                  size="sm"
-                  onClick={() => setIsModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" size="sm" disabled={dispatching}>
-                  {dispatching && <Spinner size="sm" className="mr-2" />}
-                  Confirm Dispatch
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+          )}
+        </QueryView>
       )}
     </div>
   );

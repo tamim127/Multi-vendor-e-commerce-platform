@@ -1,29 +1,18 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminSellerDetailView } from '@/features/admin';
+import { AdminLayout, AdminSellerDetailView } from '@/features/admin';
 
-interface PageProps {
-  params: Promise<{ sellerId: string }>;
-}
+export const metadata: Metadata = { title: 'Seller details | Aureon Admin' };
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { sellerId } = await params;
-  return {
-    title: `Merchant ${sellerId} | Admin Platform`,
-    description: `Inspect KYC credentials, store policies, and compliance status for merchant ${sellerId}.`,
-  };
-}
-
-export default async function AdminSellerDetailPage({
+export default async function Page({
   params,
-}: PageProps): Promise<React.JSX.Element> {
+}: {
+  params: Promise<{ sellerId: string }>;
+}): Promise<React.JSX.Element> {
   const { sellerId } = await params;
-
   return (
-    <AdminGuard requiredPermission="sellers:read">
-      <AdminLayout>
-        <AdminSellerDetailView sellerId={sellerId} />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Seller details">
+      <AdminSellerDetailView sellerId={decodeURIComponent(sellerId)} />
+    </AdminLayout>
   );
 }

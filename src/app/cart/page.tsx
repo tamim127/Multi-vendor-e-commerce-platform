@@ -4,7 +4,7 @@ import { Container } from '@/components/layout/container/container';
 import { CartPageView } from '@/features/cart/components/cart-page-view';
 
 export const metadata: Metadata = {
-  title: 'Shopping Cart | Marketplace',
+  title: 'Cart | Aureon',
   description: 'View and manage your shopping cart items across verified marketplace merchants.',
 };
 

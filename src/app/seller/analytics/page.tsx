@@ -3,13 +3,13 @@ import type { Metadata } from 'next';
 import { SellerLayout, SellerAnalyticsView } from '@/features/seller';
 
 export const metadata: Metadata = {
-  title: 'Merchant Analytics | Marketplace Seller Central',
-  description: 'Track store sales velocity, revenue trends, and operational performance.',
+  title: 'Analytics | Aureon Seller Console',
+  description: 'Paid sales from your store.',
 };
 
-export default function SellerAnalyticsPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <SellerLayout>
+    <SellerLayout title="Analytics" subtitle="Paid sales from your store.">
       <SellerAnalyticsView />
     </SellerLayout>
   );

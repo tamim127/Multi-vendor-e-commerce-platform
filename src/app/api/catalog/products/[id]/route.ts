@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getRealProductDetail } from '@/server/catalog/catalog-service';
-import { checkRateLimit } from '@/server/security/rate-limiter';
+import { enforceRateLimit } from '@/server/security/rate-limiter';
 import { applySecurityHeaders } from '@/server/security/headers';
 import { handleApiError, NotFoundError } from '@/server/security/http';
 
@@ -14,17 +14,8 @@ export async function GET(
   request: Request,
   context: RouteContext
 ): Promise<NextResponse> {
-  const rate = checkRateLimit(request, { maxRequests: 180, windowSeconds: 60, prefix: 'catalog_detail' });
-  if (!rate.isAllowed) {
-    return applySecurityHeaders(
-      NextResponse.json(
-        { success: false, error: 'Too Many Requests', retryAfter: rate.resetSeconds },
-        { status: 429 }
-      )
-    );
-  }
-
   try {
+    const rate = await enforceRateLimit(request, { name: 'catalog_detail', maxRequests: 180, windowSeconds: 60 });
     const { id } = await context.params;
     const detail = await getRealProductDetail(id);
 

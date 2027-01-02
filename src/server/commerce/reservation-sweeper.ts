@@ -1,10 +1,12 @@
 import { appLogger } from '@/lib/observability/logger';
+import { pruneExpiredSessions } from '@/server/auth/session-service';
 import { expireStaleReservations } from './inventory-service';
 
 const SWEEP_INTERVAL_MS = 60_000;
+const PRUNE_INTERVAL_MS = 60 * 60_000;
 
 declare global {
-  // eslint-disable-next-line no-var
+   
   var __reservationSweeper: ReturnType<typeof setInterval> | undefined;
 }
 
@@ -26,4 +28,8 @@ export function startReservationSweeper(): void {
   if (globalThis.__reservationSweeper) return;
   globalThis.__reservationSweeper = setInterval(() => void sweepStaleReservations(), SWEEP_INTERVAL_MS);
   globalThis.__reservationSweeper.unref?.();
+
+  setInterval(() => {
+    void pruneExpiredSessions().catch((err) => appLogger.warn('Session pruning failed', {}, err));
+  }, PRUNE_INTERVAL_MS).unref?.();
 }

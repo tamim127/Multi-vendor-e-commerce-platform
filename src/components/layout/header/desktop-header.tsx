@@ -2,9 +2,10 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Sun, Moon } from 'lucide-react';
+import { Sun, Moon, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Container } from '@/components/layout/container/container';
+import { BrandMark } from '@/components/brand/brand-mark';
 import { SearchBar } from '@/components/layout/header/search-bar';
 import {
   AccountAction,
@@ -26,125 +27,66 @@ export interface DesktopHeaderProps {
   className?: string;
 }
 
-/**
- * Enterprise Desktop Header — Aureon Luxury Theme.
- * Features 3-tier structure: Dark Top Utility Row, Brand & Search Row, and Mega-Menu Category Row.
- */
+/** Utility strip (scrolls away), brand/search row, category row. */
 export function DesktopHeader({ className }: DesktopHeaderProps): React.JSX.Element {
   const router = useSafeRouter();
   const searchParams = useSafeSearchParams();
   const currentQuery = searchParams?.get('q') ?? '';
-  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme, toggleTheme } = useTheme();
   const { itemCount, subtotal, openDrawer } = useCart();
   const { customer } = useAuth();
   const { itemCount: wishlistCount } = useWishlist();
 
-  const handleSearchSubmit = (submittedQuery: string): void => {
-    const q = submittedQuery.trim();
-    const target = q ? `/products?q=${encodeURIComponent(q)}` : '/products';
-    if (router) {
-      router.push(target);
-    } else if (typeof window !== 'undefined') {
-      window.location.assign(target);
-    }
-  };
-
-  const toggleTheme = (): void => {
-    if (theme === 'system') {
-      setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
-    } else {
-      setTheme(theme === 'dark' ? 'light' : 'dark');
-    }
+  const handleSearchSubmit = (submitted: string): void => {
+    const target = submitted.trim()
+      ? `/products?q=${encodeURIComponent(submitted.trim())}`
+      : '/products';
+    if (router) router.push(target);
+    else window.location.assign(target);
   };
 
   return (
-    <div
-      className={cn(
-        'hidden lg:flex flex-col w-full bg-white dark:bg-[#0B0B0C] border-b border-slate-200 dark:border-[#1A1A1E] transition-colors',
-        className
-      )}
-    >
-      {/* 1. Top Utility Row */}
-      <div className="border-b border-slate-200 dark:border-[#1E1E22] bg-slate-50 dark:bg-[#0B0B0C] py-2 text-xs text-slate-600 dark:text-[#9CA3AF] transition-colors">
-        <Container size="standard" className="flex items-center justify-between">
+    <div className={cn('hidden w-full flex-col border-b border-border-subtle lg:flex', className)}>
+      <div className="dark h-9 bg-canvas text-xs text-fg-secondary">
+        <Container size="standard" className="flex h-full items-center justify-between">
           <div className="flex items-center gap-6">
-            <span className="font-medium text-slate-800 dark:text-white/90 flex items-center gap-1.5">
-              <span className="text-amber-500 dark:text-amber-400 font-bold">⚡</span>
+            <span className="flex items-center gap-1.5 font-medium text-fg-primary">
+              <Zap className="size-3.5 fill-accent text-accent" aria-hidden="true" />
               Global Multi-Vendor Trade Platform
             </span>
-            <div className="h-3 w-px bg-slate-200 dark:bg-[#26262B]" />
-            <div className="flex items-center gap-4">
-              {topUtilityLinks.map((link) => (
-                <a
-                  key={link.id}
-                  href={link.href}
-                  className="text-slate-600 hover:text-slate-900 dark:text-[#9CA3AF] dark:hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 rounded-xs"
-                >
-                  {link.label}
-                </a>
-              ))}
-            </div>
+            {topUtilityLinks.map((link) => (
+              <Link key={link.id} href={link.href} className="transition-colors hover:text-accent">
+                {link.label}
+              </Link>
+            ))}
           </div>
-
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <LanguageSelector />
-
-            <div className="h-3 w-px bg-slate-200 dark:bg-[#26262B]" />
-
-            {/* Theme Toggle Button */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={`Toggle color theme. Current theme is ${resolvedTheme}`}
-              className="flex items-center gap-1.5 text-slate-600 hover:text-slate-900 dark:text-[#9CA3AF] dark:hover:text-white transition-colors cursor-pointer rounded-xs p-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 font-medium"
+              className="flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 font-medium transition-colors hover:text-accent"
             >
               {resolvedTheme === 'dark' ? (
-                <>
-                  <Sun className="size-3.5 text-amber-400" />
-                  <span>Light</span>
-                </>
+                <Sun className="size-3.5 text-accent" />
               ) : (
-                <>
-                  <Moon className="size-3.5 text-amber-500" />
-                  <span>Dark</span>
-                </>
+                <Moon className="size-3.5 text-accent" />
               )}
+              <span>{resolvedTheme === 'dark' ? 'Light' : 'Dark'}</span>
             </button>
           </div>
         </Container>
       </div>
 
-      {/* 2. Main Brand & Search Row */}
-      <div className="py-3.5 bg-white dark:bg-[#0B0B0C] transition-colors">
-        <Container size="standard" className="flex items-center justify-between gap-8">
-          {/* Aureon Brand Logo */}
-          <Link
-            href="/"
-            aria-label="Marketplace Homepage"
-            className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md p-1 select-none shrink-0 group"
-          >
-            <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-slate-950 font-bold text-xl shadow-lg shadow-amber-500/20 group-hover:scale-105 transition-transform">
-              ▲
-            </div>
-            <div className="flex flex-col text-left">
-              <span className="font-bold text-xl tracking-tight text-slate-900 dark:text-white leading-none">
-                Aureon
-              </span>
-              <span className="text-[10px] uppercase font-bold tracking-widest text-amber-500 dark:text-amber-400 leading-none mt-1">
-                MARKETPLACE
-              </span>
-            </div>
-          </Link>
-
-          {/* Prominent Marketplace Search */}
-          <div className="flex-1 flex justify-center max-w-3xl">
-            <SearchBar initialQuery={currentQuery} onSearchSubmit={handleSearchSubmit} />
+      <div className="glass">
+        <Container size="standard" className="flex h-[4.5rem] items-center justify-between gap-8">
+          <BrandMark />
+          <div className="flex max-w-2xl flex-1 justify-center">
+            <SearchBar suggestions initialQuery={currentQuery} onSearchSubmit={handleSearchSubmit} />
           </div>
-
-          {/* Action Hub */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <SellerAction />
-            <div className="h-5 w-px bg-slate-200 dark:bg-[#26262B]" />
             <AccountAction userName={customer?.firstName} />
             <WishlistAction count={wishlistCount} />
             <CartAction
@@ -157,10 +99,8 @@ export function DesktopHeader({ className }: DesktopHeaderProps): React.JSX.Elem
             />
           </div>
         </Container>
+        <MegaNavBar />
       </div>
-
-      {/* 3. Category & Mega Menu Navigation Row */}
-      <MegaNavBar />
     </div>
   );
 }

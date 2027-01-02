@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getDbPool, withTransaction } from '@/server/db/client';
@@ -23,7 +24,7 @@ export interface PersistedCartResult {
 const CART_TTL_DAYS = 30;
 const MAX_ITEM_QTY = 99;
 
-function mapRowsToCartItems(rows: any[]): CartItem[] {
+function mapRowsToCartItems(rows: DbRow[]): CartItem[] {
   return rows.map((row) => {
     const currency = (row.offer_currency || row.currency || 'USD') as CurrencyCode;
     const amountMinor = Number(row.offer_price_minor);
@@ -65,7 +66,7 @@ function mapRowsToCartItems(rows: any[]): CartItem[] {
         maxDays: 5,
         isFreeShipping: Boolean(row.is_free_shipping),
         shippingCost: {
-          amountMinor: Boolean(row.is_free_shipping) ? 0 : Number(row.shipping_cost_minor || 0),
+          amountMinor: row.is_free_shipping ? 0 : Number(row.shipping_cost_minor || 0),
           currency,
         },
       },
@@ -106,45 +107,64 @@ async function loadCartItemsWithClient(
   return mapRowsToCartItems(res.rows);
 }
 
+/** Activity pushes the expiry out again. */
+async function touchCart(client: pg.PoolClient, cartId: string): Promise<void> {
+  await client.query(
+    `UPDATE carts SET expires_at = NOW() + make_interval(days => $2), updated_at = NOW() WHERE id = $1;`,
+    [cartId, CART_TTL_DAYS]
+  );
+}
+
 async function resolveOrCreateCartRow(
   client: pg.PoolClient,
   identity: CartIdentity
 ): Promise<{ cartId: string; currency: CurrencyCode; newGuestToken?: string }> {
+  // The row lock serializes every mutation of one cart, and against checkout.
   if (identity.customerId) {
-    const existing = await client.query<{ id: string; currency: string }>(
-      `SELECT id, currency FROM carts
-       WHERE customer_id = $1 AND status = 'active' AND expires_at > NOW()
-       LIMIT 1;`,
-      [identity.customerId]
-    );
+    const select = () =>
+      client.query<{ id: string; currency: string; expired: boolean }>(
+        `SELECT id, currency, (expires_at <= NOW()) AS expired FROM carts
+         WHERE customer_id = $1 AND status = 'active'
+         FOR UPDATE;`,
+        [identity.customerId]
+      );
+    let existing = (await select()).rows[0];
 
-    if (existing.rows.length > 0) {
-      return {
-        cartId: existing.rows[0]!.id,
-        currency: (existing.rows[0]!.currency || 'USD') as CurrencyCode,
-      };
+    // Retire an expired cart, otherwise the one-active-cart index blocks a new one
+    if (existing?.expired) {
+      await client.query(`UPDATE carts SET status = 'expired', updated_at = NOW() WHERE id = $1;`, [existing.id]);
+      existing = undefined;
     }
 
-    const cartId = `cart-${crypto.randomUUID().slice(0, 12)}`;
-    const expiresAt = new Date(Date.now() + CART_TTL_DAYS * 86400 * 1000);
-    await client.query(
-      `INSERT INTO carts (id, customer_id, currency, status, expires_at)
-       VALUES ($1, $2, 'USD', 'active', $3);`,
-      [cartId, identity.customerId, expiresAt]
-    );
-    return { cartId, currency: 'USD' };
+    if (!existing) {
+      await client.query(
+        `INSERT INTO carts (id, customer_id, currency, status, expires_at)
+         VALUES ($1, $2, 'USD', 'active', $3)
+         ON CONFLICT (customer_id) WHERE customer_id IS NOT NULL AND status = 'active' DO NOTHING;`,
+        [
+          `cart-${crypto.randomUUID().slice(0, 12)}`,
+          identity.customerId,
+          new Date(Date.now() + CART_TTL_DAYS * 86400 * 1000),
+        ]
+      );
+      existing = (await select()).rows[0]!;
+    } else {
+      await touchCart(client, existing.id);
+    }
+
+    return { cartId: existing.id, currency: (existing.currency || 'USD') as CurrencyCode };
   }
 
   if (identity.guestToken) {
-    const guestHash = hashToken(identity.guestToken);
     const existing = await client.query<{ id: string; currency: string }>(
       `SELECT id, currency FROM carts
        WHERE guest_token_hash = $1 AND status = 'active' AND expires_at > NOW()
-       LIMIT 1;`,
-      [guestHash]
+       FOR UPDATE;`,
+      [hashToken(identity.guestToken)]
     );
 
     if (existing.rows.length > 0) {
+      await touchCart(client, existing.rows[0]!.id);
       return {
         cartId: existing.rows[0]!.id,
         currency: (existing.rows[0]!.currency || 'USD') as CurrencyCode,
@@ -233,7 +253,7 @@ export async function addCartItem(
       // Resolve authoritative seller offer from PostgreSQL (never trust client price!)
       const sellable = `${visibleProductSql('p')} AND ${approvedSellerSql('so')}`;
       const offerRes = input.offerId
-        ? await client.query<any>(
+        ? await client.query<DbRow>(
             `SELECT so.*, (${sellable}) AS sellable
              FROM seller_offers so
              JOIN products p ON p.id = so.product_id
@@ -241,7 +261,7 @@ export async function addCartItem(
              LIMIT 1;`,
             [input.offerId]
           )
-        : await client.query<any>(
+        : await client.query<DbRow>(
             `SELECT so.*, true AS sellable
              FROM seller_offers so
              JOIN products p ON p.id = so.product_id
@@ -359,12 +379,12 @@ export async function updateCartLineQuantity(
     async (client) => {
       const resolved = await resolveOrCreateCartRow(client, identity);
 
-      const lineRes = await client.query<any>(
+      const lineRes = await client.query<DbRow>(
         `SELECT ci.id, ci.offer_id, so.stock_quantity, so.reserved_quantity, so.price_minor
          FROM cart_items ci
          JOIN seller_offers so ON so.id = ci.offer_id
          WHERE ci.id = $1 AND ci.cart_id = $2
-         FOR UPDATE;`,
+         FOR UPDATE OF ci;`,
         [itemId, resolved.cartId]
       );
 
@@ -467,7 +487,7 @@ export async function mergeGuestCartIntoCustomerCart(
       if (guestCartRes.rows.length === 0) return;
 
       const guestCartId = guestCartRes.rows[0]!.id;
-      const guestItemsRes = await client.query<any>(
+      const guestItemsRes = await client.query<DbRow>(
         `SELECT ci.*, so.stock_quantity, so.reserved_quantity, so.price_minor
          FROM cart_items ci
          JOIN seller_offers so ON so.id = ci.offer_id

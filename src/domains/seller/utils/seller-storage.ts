@@ -11,7 +11,7 @@ import type { SellerOrderPackage } from '../types/order';
 import type { SellerOffer } from '@/domains/catalog/types/seller-offer';
 import { DEMO_SELLER_PROFILE, DEMO_PENDING_APPLICATION } from '../fixtures/seller.fixture';
 import { DEMO_SELLER_PACKAGES } from '../fixtures/seller-orders.fixture';
-import { MOCK_SELLER_OFFERS } from '@/domains/catalog/fixtures/seller-offers.fixture';
+import { CORE_OFFERS as MOCK_SELLER_OFFERS } from '@/domains/catalog/fixtures/seller-offers.core.fixture';
 
 export const SELLER_PROFILE_STORAGE_KEY = 'marketplace_seller_profile_v1';
 export const SELLER_APPLICATIONS_STORAGE_KEY = 'marketplace_seller_applications_v1';

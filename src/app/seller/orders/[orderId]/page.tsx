@@ -2,29 +2,17 @@ import * as React from 'react';
 import type { Metadata } from 'next';
 import { SellerLayout, SellerOrderDetailView } from '@/features/seller';
 
-interface PageProps {
-  params: Promise<{ orderId: string }>;
-}
+export const metadata: Metadata = { title: 'Package | Aureon Seller Console' };
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { orderId } = await params;
-  return {
-    title: `Package ${orderId} | Seller Fulfillment`,
-    description: `Package details and fulfillment controls for ${orderId}.`,
-  };
-}
-
-export default async function SellerOrderDetailPage({
+export default async function Page({
   params,
-}: PageProps): Promise<React.JSX.Element> {
+}: {
+  params: Promise<{ orderId: string }>;
+}): Promise<React.JSX.Element> {
   const { orderId } = await params;
-
   return (
-    <SellerLayout
-      title={`Package ${orderId}`}
-      subtitle="Inspect fulfillment details, line items, and customer destination."
-    >
-      <SellerOrderDetailView orderId={orderId} />
+    <SellerLayout title="Package details">
+      <SellerOrderDetailView orderId={decodeURIComponent(orderId)} />
     </SellerLayout>
   );
 }

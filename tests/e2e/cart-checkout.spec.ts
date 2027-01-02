@@ -8,6 +8,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { register, uniqueEmail as newEmail } from './helpers';
 
 test.describe('Phase 3: Shopping Cart & Checkout Flow', () => {
   test('1. adds product to cart from PDP and verifies cart drawer', async ({ page, isMobile }) => {
@@ -30,7 +31,7 @@ test.describe('Phase 3: Shopping Cart & Checkout Flow', () => {
     const cartDrawer = page.getByRole('dialog', { name: /Your Cart/i });
     await expect(cartDrawer).toBeVisible();
     await expect(cartDrawer.getByText(/Apple MacBook Pro 16"/i).first()).toBeVisible();
-    await expect(cartDrawer.getByText(/\$2,499\.00/i).first()).toBeVisible();
+    await expect(cartDrawer.getByText(/\$2,499\.00/i).filter({ visible: true }).first()).toBeVisible();
   });
 
   test('2. adds product to cart from PLP catalog page', async ({ page }) => {
@@ -69,14 +70,14 @@ test.describe('Phase 3: Shopping Cart & Checkout Flow', () => {
     await expect(page.getByRole('heading', { level: 1, name: /Shopping Cart/i })).toBeVisible();
 
     // Initial total $2,499.00
-    await expect(page.getByText(/\$2,499\.00/i).first()).toBeVisible();
+    await expect(page.getByText(/\$2,499\.00/i).filter({ visible: true }).first()).toBeVisible();
 
     // Click increment quantity (+)
     const incrementBtn = page.getByRole('button', { name: /Increase quantity/i }).first();
     await incrementBtn.click();
 
     // Quantity should be 2 and line total / subtotal updated to $4,998.00
-    await expect(page.getByText(/\$4,998\.00/i).first()).toBeVisible();
+    await expect(page.getByText(/\$4,998\.00/i).filter({ visible: true }).first()).toBeVisible();
   });
 
   test('4. removes item from cart and reveals empty state', async ({ page }) => {
@@ -205,16 +206,8 @@ test.describe('Phase 3: Shopping Cart & Checkout Flow', () => {
   }) => {
     // Authenticate a customer in PostgreSQL before placing persistent order
     await page.context().clearCookies();
-    await page.goto('/register');
-    const uniqueEmail = `checkout.buyer.${Date.now()}@example.com`;
-    await page.locator('#reg-firstName').fill('Alice');
-    await page.locator('#reg-lastName').fill('Customer');
-    await page.locator('#reg-email').fill(uniqueEmail);
-    await page.locator('#reg-password').fill('Valid@Password123');
-    await page.locator('#reg-confirmPassword').fill('Valid@Password123');
-    await page.locator('input[type="checkbox"]').check();
-    await page.getByRole('button', { name: /Sign Up/i }).click();
-    await expect(page).toHaveURL(/\/account/);
+    const buyerEmail = newEmail('checkout');
+    await register(page, buyerEmail);
 
     await page.goto('/products/apple-macbook-pro-16-m3-max');
 
@@ -239,7 +232,7 @@ test.describe('Phase 3: Shopping Cart & Checkout Flow', () => {
 
     // 2. Fill required form fields
     await page.fill('#contact-fullName', 'Alice Customer');
-    await page.fill('#contact-email', uniqueEmail);
+    await page.fill('#contact-email', buyerEmail);
     await page.fill('#contact-phone', '+1 555-987-6543');
     await page.fill('#shipping-address', '789 Enterprise Way');
     await page.fill('#shipping-city', 'Austin');

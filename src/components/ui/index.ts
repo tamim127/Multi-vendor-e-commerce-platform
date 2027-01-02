@@ -21,3 +21,6 @@ export * from './toast/toast';
 export * from './price/price';
 export * from './rating/rating';
 export * from './quantity-control/quantity-control';
+export * from './toast/toast-store';
+export * from './toast/toaster';
+export * from './page/page';

@@ -4,19 +4,14 @@ import { AppShell } from '@/components/layout/shell/app-shell';
 import { RegisterPageView } from '@/features/auth';
 
 export const metadata: Metadata = {
-  title: 'Create Account | Marketplace',
-  description:
-    'Join the multi-vendor marketplace to discover thousands of verified merchant products.',
+  title: 'Create Account | Aureon Marketplace',
+  description: 'Create your Aureon account.',
 };
 
 export default function RegisterPage(): React.JSX.Element {
   return (
     <AppShell hideBottomNav>
-      <React.Suspense
-        fallback={
-          <div className="py-16 text-center text-xs text-fg-muted">Loading register...</div>
-        }
-      >
+      <React.Suspense fallback={<div className="min-h-[60vh]" />}>
         <RegisterPageView />
       </React.Suspense>
     </AppShell>

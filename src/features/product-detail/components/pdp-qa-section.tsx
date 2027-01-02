@@ -8,16 +8,18 @@
 'use client';
 
 import * as React from 'react';
-import { HelpCircle, Info, ThumbsUp } from 'lucide-react';
+import Link from 'next/link';
+import { HelpCircle, ThumbsUp } from 'lucide-react';
 import type { DemoQaItem } from '../types';
 import { Button } from '@/components/ui/button/button';
 import { useI18n } from '@/lib/i18n';
 
 export interface PdpQaSectionProps {
   qaList: DemoQaItem[];
+  productTitle?: string;
 }
 
-export function PdpQaSection({ qaList }: PdpQaSectionProps): React.JSX.Element {
+export function PdpQaSection({ qaList, productTitle }: PdpQaSectionProps): React.JSX.Element {
   const { t } = useI18n();
 
   return (
@@ -31,15 +33,11 @@ export function PdpQaSection({ qaList }: PdpQaSectionProps): React.JSX.Element {
           </h4>
         </div>
 
-        <Button variant="tertiary" size="sm" className="text-xs">
-          {t('pdp.askQuestion')}
+        <Button asChild variant="secondary" size="sm">
+          <Link href={`/contact?subject=${encodeURIComponent(`Question about ${productTitle ?? 'a product'}`)}`}>
+            {t('pdp.askQuestion')}
+          </Link>
         </Button>
-      </div>
-
-      {/* Demo Disclosure */}
-      <div className="flex items-start gap-2 rounded-lg bg-surface-subtle p-3 text-xs text-fg-muted">
-        <Info className="size-4 text-fg-subtle shrink-0 mt-0.5" />
-        <p>{t('pdp.demoFeedbackNote')}</p>
       </div>
 
       {/* Q&A Items List */}

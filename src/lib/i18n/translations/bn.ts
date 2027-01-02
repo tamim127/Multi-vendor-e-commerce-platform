@@ -17,7 +17,7 @@ export const bnTranslations: TranslationsContract = {
   'common.dark': 'ডার্ক',
   'common.system': 'সিস্টেম',
 
-  'header.searchPlaceholder': 'লাখো পণ্য, যাচাইকৃত বিক্রেতা ও ব্র্যান্ড খুঁজুন...',
+  'header.searchPlaceholder': 'পণ্য, ব্র্যান্ড ও দোকান খুঁজুন...',
   'header.allCategories': 'সকল ক্যাটাগরি',
   'header.signIn': 'সাইন ইন',
   'header.accountAndLists': 'অ্যাকাউন্ট ও তালিকা',
@@ -29,19 +29,18 @@ export const bnTranslations: TranslationsContract = {
   'header.brands': 'শীর্ষ ব্র্যান্ডসমূহ',
   'header.stores': 'যাচাইকৃত স্টোর',
 
-  'announcement.defaultMessage':
-    '$১৫০-এর বেশি সকল এন্টারপ্রাইজ অর্ডারে ফ্রি গ্লোবাল এক্সপ্রেস ডেলিভারি।',
-  'announcement.offerBadge': 'সীমিত অফার',
-  'announcement.actionText': 'সুবিধাসমূহ দেখুন',
+  'announcement.defaultMessage': 'ডেলিভারির ৩০ দিনের মধ্যে রিটার্ন গ্রহণ করা হয়।',
+  'announcement.offerBadge': 'জেনে রাখুন',
+  'announcement.actionText': 'রিটার্ন নীতি',
 
-  'footer.logistics': 'ক্রস-বর্ডার ডেলিভারি',
-  'footer.logisticsDesc': 'মাল্টি-রিজিয়ন ফুলফিলমেন্ট ও অটোমেটেড ট্র্যাকিং ফ্রেমওয়ার্ক।',
+  'footer.logistics': 'আলাদা শিপমেন্ট',
+  'footer.logisticsDesc': 'প্রতিটি দোকানের প্যাকেজ আলাদাভাবে ট্র্যাক করা হয়।',
   'footer.escrow': 'পেমেন্ট সিকিউরিটি',
-  'footer.escrowDesc': 'স্ট্যান্ডার্ড এনক্রিপশন ও নিরাপদ চেকআউট প্রোটোকল।',
+  'footer.escrowDesc': 'শুধু টেস্ট মোড। কোনো টাকা কাটা হয় না।',
   'footer.returns': 'রিটার্ন নীতিমালা',
   'footer.returnsDesc': 'স্বচ্ছ ৩০ দিনের মার্চেন্ট রিটার্ন নির্দেশিকা ও ট্র্যাকিং।',
-  'footer.support': 'প্ল্যাটফর্ম সাপোর্ট',
-  'footer.supportDesc': '২৪/৭ প্রযুক্তিগত সহায়তা ও মার্চেন্ট সমন্বয়।',
+  'footer.support': 'সহায়তা কেন্দ্র',
+  'footer.supportDesc': 'উত্তর, অর্ডার ট্র্যাকিং ও যোগাযোগ ফর্ম।',
   'footer.newsletterTitle': 'ট্রেড আপডেট ও বিশেষ ড্রপস',
   'footer.newsletterPlaceholder': 'কর্পোরেট ইমেইল লিখুন...',
   'footer.newsletterJoin': 'যুক্ত হোন',
@@ -132,8 +131,8 @@ export const bnTranslations: TranslationsContract = {
   'pdp.selectedOfferLabel': 'নির্বাচিত বিক্রেতার অফার',
   'pdp.sellerDisclaimer':
     'মার্চেন্ট প্রোফাইল, রেটিং এবং ট্যাগগুলো ডেমো ফিক্সচার ডেটা এবং প্রকৃত বাণিজ্যিক যাচাইকরণ বা অফিসিয়াল প্ল্যাটফর্ম সার্টিফিকেশন প্রতিনিধিত্ব করে না।',
-  'pdp.verifiedDemo': 'যাচাইকৃত প্রোফাইল (ডেমো)',
-  'pdp.officialStoreDemo': 'অফিসিয়াল স্টোর (ডেমো)',
+  'pdp.verifiedDemo': 'যাচাইকৃত বিক্রেতা',
+  'pdp.officialStoreDemo': 'অফিসিয়াল স্টোর',
   'pdp.authorizedDealerDemo': 'অনুমোদিত ডিলার (ডেমো)',
   'pdp.topRatedDemo': 'টপ রেটেড (ডেমো)',
   'pdp.fastShipperDemo': 'দ্রুত ডেলিভারিকারী (ডেমো)',
@@ -223,12 +222,10 @@ export const bnTranslations: TranslationsContract = {
   'checkout.placeOrder': 'অর্ডার সম্পন্ন করুন',
   'checkout.submitting': 'অর্ডার প্রক্রিয়াধীন...',
   'checkout.orderSuccessTitle': 'অর্ডার সফলভাবে গৃহীত হয়েছে!',
-  'checkout.orderSuccessDesc':
-    'আপনার অর্ডারের জন্য ধন্যবাদ। এই ডেমোনস্ট্রেশন ট্রানজ্যাকশনটি রেকর্ড করা হয়েছে।',
+  'checkout.orderSuccessDesc': 'ধন্যবাদ। আপনার অর্ডার গ্রহণ করা হয়েছে।',
   'checkout.orderId': 'অর্ডার রেফারেন্স',
   'checkout.orderDate': 'অর্ডারের তারিখ',
-  'checkout.demoNotice':
-    'ডেমোনস্ট্রেশন মোড: কোনো আর্থিক লেনদেন প্রক্রিয়া করা হয়নি। অর্ডারের তথ্য সিমুলেটেড।',
+  'checkout.demoNotice': 'পেমেন্ট টেস্ট মোডে চলছে। কোনো টাকা কাটা হবে না।',
   'checkout.backToHome': 'দোকানে ফিরে যান',
   'checkout.cartEmpty': 'আপনার কার্ট খালি। চেকআউটের পূর্বে অনুগ্রহ করে পণ্য যোগ করুন।',
   'checkout.splitOrderNotice':

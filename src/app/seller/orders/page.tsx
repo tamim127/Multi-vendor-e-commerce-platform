@@ -3,16 +3,13 @@ import type { Metadata } from 'next';
 import { SellerLayout, SellerOrdersView } from '@/features/seller';
 
 export const metadata: Metadata = {
-  title: 'Order Fulfillment | Marketplace Seller Central',
-  description: 'Manage customer orders, track package fulfillment, and dispatch shipments.',
+  title: 'Orders | Aureon Seller Console',
+  description: 'Fulfil the packages buyers ordered from you.',
 };
 
-export default function SellerOrdersPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <SellerLayout
-      title="Orders & Shipments"
-      subtitle="Fulfill customer orders, assign tracking numbers, and manage split packages."
-    >
+    <SellerLayout title="Orders" subtitle="Fulfil the packages buyers ordered from you.">
       <SellerOrdersView />
     </SellerLayout>
   );

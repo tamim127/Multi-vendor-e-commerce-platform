@@ -9,21 +9,21 @@
 
 :root {
   /* --------------------------------------------------------------------------
-   * 1.1 OKLCH Color Primitives: Neutral Slate / Ink Scale
+   * 1.1 OKLCH Color Primitives: Aureon Ivory / Ink Scale
    * -------------------------------------------------------------------------- */
   --primitive-neutral-0: oklch(1 0 0); /* Pure White */
-  --primitive-neutral-50: oklch(0.985 0.003 260); /* Canvas / Off-White */
-  --primitive-neutral-100: oklch(0.965 0.005 260); /* Soft Gray */
-  --primitive-neutral-150: oklch(0.94 0.006 260); /* Subdued Surface */
-  --primitive-neutral-200: oklch(0.915 0.008 260); /* Subtle Border */
-  --primitive-neutral-300: oklch(0.85 0.01 260); /* Standard Border */
-  --primitive-neutral-400: oklch(0.72 0.014 260); /* Strong Border */
-  --primitive-neutral-500: oklch(0.58 0.018 260); /* Muted Text */
-  --primitive-neutral-600: oklch(0.46 0.02 260); /* Secondary Text */
-  --primitive-neutral-700: oklch(0.35 0.022 260); /* Subheading Text */
-  --primitive-neutral-800: oklch(0.24 0.022 260); /* Heading Text */
-  --primitive-neutral-900: oklch(0.16 0.022 260); /* Deep Ink */
-  --primitive-neutral-950: oklch(0.11 0.02 260); /* Near Black */
+  --primitive-neutral-50: oklch(0.985 0.002 90); /* Canvas / Off-White */
+  --primitive-neutral-100: oklch(0.966 0.003 90); /* Soft Gray */
+  --primitive-neutral-150: oklch(0.945 0.004 90); /* Subdued Surface */
+  --primitive-neutral-200: oklch(0.918 0.005 85); /* Subtle Border */
+  --primitive-neutral-300: oklch(0.865 0.007 85); /* Standard Border */
+  --primitive-neutral-400: oklch(0.72 0.01 85); /* Strong Border */
+  --primitive-neutral-500: oklch(0.53 0.012 285); /* Muted Text */
+  --primitive-neutral-600: oklch(0.45 0.012 285); /* Secondary Text */
+  --primitive-neutral-700: oklch(0.34 0.01 285); /* Subheading Text */
+  --primitive-neutral-800: oklch(0.255 0.008 285); /* Heading Text */
+  --primitive-neutral-900: oklch(0.19 0.006 285); /* Deep Ink */
+  --primitive-neutral-950: oklch(0.135 0.005 285); /* Near Black */
   --primitive-neutral-1000: oklch(0 0 0); /* Absolute Black */
 
   /* --------------------------------------------------------------------------

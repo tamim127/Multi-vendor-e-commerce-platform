@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAuthContext, clearAuthCookies } from '@/server/auth/auth-middleware';
+import { getAuthContext, clearAuthCookies, requireAuth } from '@/server/auth/auth-middleware';
 import { revokeSessionByToken } from '@/server/auth/session-service';
 import { applySecurityHeaders } from '@/server/security/headers';
 import { handleApiError } from '@/server/security/http';
@@ -28,6 +28,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     const auth = await getAuthContext(request);
     if (auth) {
+      await requireAuth(request); // CSRF check for cookie sessions
       await revokeSessionByToken(auth.rawToken, 'user_logout');
     }
 

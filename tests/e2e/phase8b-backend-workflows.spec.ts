@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { register, uniqueEmail } from './helpers';
 
 test.describe('Phase 8B: Live PostgreSQL End-to-End Persistence & Security', () => {
   test('1. health & PostgreSQL readiness endpoints return 200 when database is healthy', async ({
@@ -67,21 +68,12 @@ test.describe('Phase 8B: Live PostgreSQL End-to-End Persistence & Security', () 
     }
 
     // Register a brand-new user in PostgreSQL
-    await page.goto('/register');
-    const uniqueEmail = `e2e.phase8b.${Date.now()}@example.com`;
-    await page.locator('#reg-firstName').fill('Phase');
-    await page.locator('#reg-lastName').fill('Tester');
-    await page.locator('#reg-email').fill(uniqueEmail);
-    await page.locator('#reg-password').fill('Valid@Password123');
-    await page.locator('#reg-confirmPassword').fill('Valid@Password123');
-    await page.locator('input[type="checkbox"]').check();
-    await page.getByRole('button', { name: /Sign Up/i }).click();
-
-    await expect(page).toHaveURL(/\/account/);
+    const buyerEmail = uniqueEmail('phase8b');
+    await register(page, buyerEmail);
 
     // Reload /cart and confirm DB-backed merged cart still holds the item
     await page.goto('/cart');
-    await expect(page.getByText(/Apple MacBook Pro 16/i).first()).toBeVisible();
+    await expect(page.getByText(/Apple MacBook Pro 16/i).filter({ visible: true }).first()).toBeVisible();
 
     // Also test /api/seller/orders & /api/admin/metrics deny ordinary customer (403)
     const sellerDenied = await page.request.get('/api/seller/orders');
@@ -92,7 +84,7 @@ test.describe('Phase 8B: Live PostgreSQL End-to-End Persistence & Security', () 
     // Complete checkout and verify PostgreSQL order persists in /account/orders
     await page.goto('/checkout');
     await page.fill('#contact-fullName', 'Phase Tester');
-    await page.fill('#contact-email', uniqueEmail);
+    await page.fill('#contact-email', buyerEmail);
     await page.fill('#contact-phone', '+1 555-234-5678');
     await page.fill('#shipping-address', '100 Commerce Ave');
     await page.fill('#shipping-city', 'Austin');

@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { dbQuery, getDbPool, withTransaction } from '@/server/db/client';
@@ -9,10 +10,14 @@ import {
   verifyPassword,
 } from '@/server/security/crypto';
 import { sendTransactionalEmail, type EmailDeliveryResult } from './email-adapter';
+import { clearLoginThrottle, reserveLoginAttempt } from './login-throttle';
+import { bucketKey, clearRateLimit, consumeRateLimit } from '@/server/security/rate-limiter';
+import { appLogger } from '@/lib/observability/logger';
 import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  RateLimitError,
   UnauthorizedError,
   ValidationError,
 } from '@/server/security/http';
@@ -23,9 +28,9 @@ export const SESSION_COOKIE_NAME = 'aureon_session';
 export const CSRF_COOKIE_NAME = 'aureon_csrf';
 export const GUEST_CART_COOKIE_NAME = 'aureon_guest_cart';
 
-// Precomputed valid Argon2id hash used strictly to equalize timing when account email is unknown
-const DUMMY_ARGON2_HASH =
-  '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHR2YWx1ZTEyMzQ$8jF5dO7N4dJ8K2X7wZ3qN5bQ1vL9mT6rP4yW2cX8zA0';
+// Verified against when the email is unknown so both paths cost one Argon2 verification.
+let dummyHash: Promise<string> | undefined;
+const getDummyHash = (): Promise<string> => (dummyHash ??= hashPassword(generateSecureToken(16)));
 
 export interface SellerMembership {
   sellerId: string;
@@ -67,7 +72,7 @@ export interface SessionVerificationResult {
   customer: AuthenticatedCustomer;
 }
 
-function mapCustomerRow(row: any, sellerMemberships: SellerMembership[] = []): AuthenticatedCustomer {
+function mapCustomerRow(row: DbRow, sellerMemberships: SellerMembership[] = []): AuthenticatedCustomer {
   const adminRole = (row.admin_role as AdminRole | null) || undefined;
   const derivedAdminPerms = adminRole ? getRolePermissions(adminRole) : [];
   const explicitPerms = Array.isArray(row.admin_permissions) ? (row.admin_permissions as AdminPermission[]) : [];
@@ -287,43 +292,49 @@ export async function loginCustomer(
   const normalizedEmail = input.email.trim().toLowerCase();
   const targetPool = pool || getDbPool();
 
-  const userRes = await dbQuery<any>(
+  const userRes = await dbQuery<DbRow>(
     'SELECT * FROM customers WHERE LOWER(email) = $1 LIMIT 1;',
     [normalizedEmail],
     targetPool
   );
+  const user = userRes.rows[0];
 
-  if (userRes.rows.length === 0) {
-    // Perform dummy hash verify to prevent timing-based user enumeration
-    await verifyPassword(input.password, DUMMY_ARGON2_HASH);
+  const attempt = await reserveLoginAttempt(normalizedEmail, meta.ipAddress, user?.id, targetPool);
+
+  const passwordValid = await verifyPassword(
+    input.password,
+    user ? user.password_hash : await getDummyHash()
+  );
+
+  if (!user || !passwordValid) {
+    if (user) {
+      await dbQuery(
+        'UPDATE customers SET failed_login_attempts = failed_login_attempts + 1 WHERE id = $1;',
+        [user.id],
+        targetPool
+      );
+      await dbQuery(
+        `INSERT INTO audit_logs (id, actor_id, actor_name, actor_role, action, target_type, target_id, outcome, ip_address)
+         VALUES ($1, $2, $3, $4, 'USER_LOGIN_FAILED', 'customer', $2, 'failure', $5);`,
+        [
+          `aud-${crypto.randomUUID()}`,
+          user.id,
+          `${user.first_name} ${user.last_name}`,
+          user.role || 'customer',
+          meta.ipAddress || null,
+        ],
+        targetPool
+      );
+    }
     throw new UnauthorizedError('Invalid email or password.');
   }
 
-  const user = userRes.rows[0];
-
-  if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
-    throw new ForbiddenError('Account is temporarily locked due to repeated failed login attempts. Try again later.');
-  }
-
+  // Checked only after the password, so account state is not revealed to guessers.
   if (user.status === 'suspended' || user.status === 'locked') {
     throw new ForbiddenError('This account is not permitted to sign in.');
   }
 
-  const passwordValid = await verifyPassword(input.password, user.password_hash);
-  if (!passwordValid) {
-    const newFailures = Number(user.failed_login_attempts || 0) + 1;
-    const lockUntil = newFailures >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
-
-    await dbQuery(
-      `UPDATE customers
-       SET failed_login_attempts = $1, locked_until = $2, updated_at = NOW()
-       WHERE id = $3;`,
-      [newFailures, lockUntil, user.id],
-      targetPool
-    );
-
-    throw new UnauthorizedError('Invalid email or password.');
-  }
+  await attempt.succeeded();
 
   const txResult = await withTransaction(
     async (client) => {
@@ -385,7 +396,7 @@ export async function verifySessionToken(
   const tokenHash = hashToken(rawSessionToken);
   const targetPool = pool || getDbPool();
 
-  const res = await dbQuery<any>(
+  const res = await dbQuery<DbRow>(
     `SELECT
        s.id as session_id,
        s.csrf_token_hash,
@@ -441,13 +452,16 @@ export async function rotateSession(
 ): Promise<{ sessionToken: string; csrfToken: string; expiresAt: string; expiresIn: number }> {
   const newSession = await withTransaction(
     async (client) => {
-      await client.query(
+      // Conditional revoke: two parallel refreshes cannot both mint a session.
+      const revoked = await client.query<{ remember: boolean }>(
         `UPDATE user_sessions
          SET revoked_at = NOW(), revocation_reason = 'rotated'
-         WHERE id = $1 AND customer_id = $2;`,
+         WHERE id = $1 AND customer_id = $2 AND revoked_at IS NULL
+         RETURNING expires_at - created_at > INTERVAL '2 days' AS remember;`,
         [currentSessionId, customerId]
       );
-      return insertSession(client, customerId, meta);
+      if (revoked.rows.length === 0) throw new UnauthorizedError('Session is no longer valid.');
+      return insertSession(client, customerId, { ...meta, rememberMe: revoked.rows[0]!.remember });
     },
     undefined,
     pool
@@ -493,6 +507,17 @@ export async function revokeAllCustomerSessions(
      SET revoked_at = NOW(), revocation_reason = $2
      WHERE customer_id = $1 AND revoked_at IS NULL;`,
     [customerId, reason],
+    pool
+  );
+  return res.rowCount;
+}
+
+/** Deletes sessions that expired or were revoked more than 30 days ago. */
+export async function pruneExpiredSessions(pool?: pg.Pool): Promise<number> {
+  const res = await dbQuery(
+    `DELETE FROM user_sessions
+     WHERE expires_at < NOW() - INTERVAL '30 days' OR revoked_at < NOW() - INTERVAL '30 days';`,
+    [],
     pool
   );
   return res.rowCount;
@@ -558,55 +583,43 @@ export async function confirmEmailVerification(rawToken: string, pool?: pg.Pool)
 }
 
 /**
- * Password reset lifecycle (enumeration-safe).
+ * Password reset lifecycle. The result is identical for known and unknown emails, and the
+ * email is sent in the background so response time does not depend on the provider.
  */
 export async function requestPasswordReset(
   email: string,
   pool?: pg.Pool
-): Promise<{ accepted: true; emailDelivery: EmailDeliveryResult; resetTokenPreview?: string }> {
+): Promise<{ accepted: true; resetTokenPreview?: string }> {
   const normalizedEmail = email.trim().toLowerCase();
   const targetPool = pool || getDbPool();
-  const res = await dbQuery<{ id: string; status: string }>(
-    'SELECT id, status FROM customers WHERE LOWER(email) = $1 LIMIT 1;',
-    [normalizedEmail],
-    targetPool
-  );
 
-  if (res.rows.length === 0 || res.rows[0]!.status !== 'active') {
-    return {
-      accepted: true,
-      emailDelivery: {
-        delivered: false,
-        verified: false,
-        provider: 'none',
-        reason: 'Enumeration-safe response',
-      },
-    };
-  }
+  // At most 3 reset emails per address per hour; extra requests are silently ignored.
+  const quota = await consumeRateLimit(bucketKey('reset_mail', normalizedEmail), 3, 3600, targetPool);
+  if (!quota.isAllowed) return { accepted: true };
 
   const rawToken = generateSecureToken(24);
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
-  await dbQuery(
+  const res = await dbQuery(
     `UPDATE customers
      SET password_reset_token_hash = $1,
          password_reset_expires_at = $2,
          updated_at = NOW()
-     WHERE id = $3;`,
-    [hashToken(rawToken), expiresAt, res.rows[0]!.id],
+     WHERE LOWER(email) = $3 AND status = 'active';`,
+    [hashToken(rawToken), expiresAt, normalizedEmail],
     targetPool
   );
+  if (res.rowCount === 0) return { accepted: true };
 
-  const emailDelivery = await sendTransactionalEmail({
+  void sendTransactionalEmail({
     to: normalizedEmail,
     subject: 'Aureon Marketplace Password Reset',
     text: `Password reset token: ${rawToken}`,
     purpose: 'password_reset',
-  });
+  }).catch((err) => appLogger.error('Password reset email failed', {}, err));
 
   return {
     accepted: true,
-    emailDelivery,
     ...(process.env.NODE_ENV === 'test' ? { resetTokenPreview: rawToken } : {}),
   };
 }
@@ -622,9 +635,9 @@ export async function resetPasswordWithToken(
 
   const newHash = await hashPassword(newPassword);
 
-  await withTransaction(
+  const email = await withTransaction(
     async (client) => {
-      const res = await client.query<{ id: string }>(
+      const res = await client.query<{ id: string; email: string }>(
         `UPDATE customers
          SET password_hash = $1,
              password_reset_token_hash = NULL,
@@ -634,7 +647,7 @@ export async function resetPasswordWithToken(
              updated_at = NOW()
          WHERE password_reset_token_hash = $2
            AND password_reset_expires_at > NOW()
-         RETURNING id;`,
+         RETURNING id, email;`,
         [newHash, hashToken(rawToken)]
       );
 
@@ -649,10 +662,95 @@ export async function resetPasswordWithToken(
          WHERE customer_id = $1 AND revoked_at IS NULL;`,
         [res.rows[0]!.id]
       );
+      return res.rows[0]!.email;
     },
     undefined,
     pool
   );
+
+  await clearLoginThrottle(email.toLowerCase(), pool);
+}
+
+/**
+ * Changes the password of a signed-in user: verifies the current one, revokes every session
+ * and issues a fresh one for the caller.
+ */
+export async function changePassword(
+  params: { customerId: string; sessionId: string; currentPassword: string; newPassword: string },
+  meta: { userAgent?: string | null; ipAddress?: string } = {},
+  pool?: pg.Pool
+): Promise<{ sessionToken: string; csrfToken: string; expiresAt: string; expiresIn: number }> {
+  const targetPool = pool || getDbPool();
+  const key = bucketKey('password_change', params.customerId);
+  const quota = await consumeRateLimit(key, 5, 15 * 60, targetPool);
+  if (!quota.isAllowed) throw new RateLimitError(quota.resetSeconds);
+
+  const res = await dbQuery<{ password_hash: string }>(
+    'SELECT password_hash FROM customers WHERE id = $1;',
+    [params.customerId],
+    targetPool
+  );
+  const oldHash = res.rows[0]?.password_hash;
+  if (!oldHash || !(await verifyPassword(params.currentPassword, oldHash))) {
+    throw new ValidationError('Current password is incorrect.', {
+      currentPassword: ['Current password is incorrect.'],
+    });
+  }
+  if (params.newPassword === params.currentPassword) {
+    throw new ValidationError('New password must differ from the current one.', {
+      newPassword: ['New password must differ from the current one.'],
+    });
+  }
+
+  const newHash = await hashPassword(params.newPassword);
+
+  const session = await withTransaction(
+    async (client) => {
+      // The old hash in the predicate makes a concurrent change or reset lose cleanly.
+      const updated = await client.query(
+        `UPDATE customers
+         SET password_hash = $1,
+             password_reset_token_hash = NULL,
+             password_reset_expires_at = NULL,
+             updated_at = NOW()
+         WHERE id = $2 AND password_hash = $3;`,
+        [newHash, params.customerId, oldHash]
+      );
+      if (updated.rowCount === 0) throw new ConflictError('Password was changed elsewhere. Sign in again.');
+
+      const current = await client.query<{ remember: boolean }>(
+        `SELECT expires_at - created_at > INTERVAL '2 days' AS remember FROM user_sessions WHERE id = $1;`,
+        [params.sessionId]
+      );
+      await client.query(
+        `UPDATE user_sessions
+         SET revoked_at = NOW(), revocation_reason = 'password_changed'
+         WHERE customer_id = $1 AND revoked_at IS NULL;`,
+        [params.customerId]
+      );
+      await client.query(
+        `INSERT INTO audit_logs (id, actor_id, actor_name, actor_role, action, target_type, target_id, outcome, ip_address)
+         SELECT $1, id, first_name || ' ' || last_name, role, 'PASSWORD_CHANGED', 'customer', id, 'success', $3
+         FROM customers WHERE id = $2;`,
+        [`aud-${crypto.randomUUID()}`, params.customerId, meta.ipAddress || null]
+      );
+      return insertSession(client, params.customerId, {
+        ...meta,
+        rememberMe: current.rows[0]?.remember,
+      });
+    },
+    undefined,
+    targetPool
+  );
+
+  await clearRateLimit(key, targetPool);
+
+  return {
+    sessionToken: session.rawSessionToken,
+    csrfToken: session.rawCsrfToken,
+    expiresAt: session.expiresAt.toISOString(),
+    expiresIn: Math.floor((session.expiresAt.getTime() - Date.now()) / 1000),
+  };
 }
 
 /**

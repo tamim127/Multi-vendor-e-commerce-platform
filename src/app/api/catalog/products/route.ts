@@ -1,30 +1,22 @@
 import { NextResponse } from 'next/server';
-import { queryRealCatalog } from '@/server/catalog/catalog-service';
-import { checkRateLimit } from '@/server/security/rate-limiter';
+import { queryRealCatalog, type CatalogQuery } from '@/server/catalog/catalog-service';
+import { enforceRateLimit } from '@/server/security/rate-limiter';
 import { applySecurityHeaders } from '@/server/security/headers';
 import { handleApiError } from '@/server/security/http';
-import type { CatalogQueryParams, CatalogSortOption } from '@/domains/catalog/types/query';
 import type { CurrencyCode } from '@/domains/catalog/types/pricing';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request): Promise<NextResponse> {
-  const rate = checkRateLimit(request, { maxRequests: 120, windowSeconds: 60, prefix: 'catalog_products' });
-  if (!rate.isAllowed) {
-    return applySecurityHeaders(
-      NextResponse.json(
-        { success: false, error: 'Too Many Requests', retryAfter: rate.resetSeconds },
-        { status: 429 }
-      )
-    );
-  }
-
   try {
+    const rate = await enforceRateLimit(request, { name: 'catalog_products', maxRequests: 120, windowSeconds: 60 });
     const { searchParams } = new URL(request.url);
     const brands = searchParams.getAll('brand');
     const inStock = searchParams.get('inStock') === 'true';
 
-    const query: CatalogQueryParams = {
+    const query: CatalogQuery = {
+      sellerSlug: searchParams.get('seller') || undefined,
+      dealsOnly: searchParams.get('deals') === 'true',
       query: searchParams.get('q') || searchParams.get('query') || undefined,
       categorySlug: searchParams.get('category') || undefined,
       brandSlugs: brands.length > 0 ? brands : undefined,
@@ -32,7 +24,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       maxPriceMinor: searchParams.get('maxPrice') ? Math.round(Number(searchParams.get('maxPrice')) * 100) : undefined,
       minRating: searchParams.get('rating') ? Number(searchParams.get('rating')) : undefined,
       inventoryStates: inStock ? ['in_stock'] : undefined,
-      sort: (searchParams.get('sort') as CatalogSortOption) || 'relevance',
+      sort: (searchParams.get('sort') as CatalogQuery['sort']) || 'relevance',
       page: searchParams.get('page') ? Math.max(1, parseInt(searchParams.get('page') || '1', 10)) : 1,
       limit: searchParams.get('limit') ? Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '24', 10))) : 24,
       currency: (searchParams.get('currency') as CurrencyCode) || 'USD',

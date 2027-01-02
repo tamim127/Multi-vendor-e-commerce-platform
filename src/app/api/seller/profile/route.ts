@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSellerAccess } from '@/server/auth/auth-middleware';
 import { getSellerProfile, updateSellerProfile } from '@/server/seller/seller-service';

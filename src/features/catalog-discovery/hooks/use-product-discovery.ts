@@ -5,8 +5,17 @@ import { catalogQueryKeys } from '@/domains/catalog/contracts/query-keys';
 import type { CatalogQueryParams } from '@/domains/catalog/types/query';
 import type { CatalogDiscoveryResult } from '../repository';
 
+export interface CatalogScope {
+  categorySlug?: string;
+  deals?: boolean;
+  /** Default ordering while the shopper has not picked one. */
+  sort?: 'newest' | 'trending' | 'discount_desc';
+  sellerSlug?: string;
+}
+
 async function fetchCatalogProductsFromApi(
-  params?: CatalogQueryParams
+  params?: CatalogQueryParams,
+  scope?: CatalogScope
 ): Promise<CatalogDiscoveryResult> {
   const sp = new URLSearchParams();
   if (params?.query) sp.set('q', params.query);
@@ -28,7 +37,10 @@ async function fetchCatalogProductsFromApi(
   if (params?.inventoryStates?.includes('in_stock')) {
     sp.set('inStock', 'true');
   }
-  if (params?.sort) sp.set('sort', params.sort);
+  const sort = params?.sort ?? scope?.sort;
+  if (sort) sp.set('sort', sort);
+  if (scope?.deals) sp.set('deals', 'true');
+  if (scope?.sellerSlug) sp.set('seller', scope.sellerSlug);
   if (params?.page) sp.set('page', String(params.page));
   if (params?.limit) sp.set('limit', String(params.limit));
   if (params?.currency) sp.set('currency', params.currency);
@@ -54,11 +66,12 @@ async function fetchCatalogProductsFromApi(
 }
 
 export function useProductDiscovery(
-  params?: CatalogQueryParams
+  params?: CatalogQueryParams,
+  scope?: CatalogScope
 ): UseQueryResult<CatalogDiscoveryResult, Error> {
   return useQuery({
-    queryKey: catalogQueryKeys.productList(params),
-    queryFn: () => fetchCatalogProductsFromApi(params),
+    queryKey: [...catalogQueryKeys.productList(params), scope ?? null],
+    queryFn: () => fetchCatalogProductsFromApi(params, scope),
     staleTime: 30 * 1000,
     retry: 1,
   });

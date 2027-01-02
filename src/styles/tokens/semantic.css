@@ -31,14 +31,14 @@
   --color-border-subtle: var(--primitive-neutral-200); /* Subtle card/item separator */
   --color-border-default: var(--primitive-neutral-300); /* Standard input & card border */
   --color-border-strong: var(--primitive-neutral-400); /* Emphasized divider */
-  --color-border-focus: var(--primitive-indigo-600); /* High-contrast focus indicator */
+  --color-border-focus: var(--primitive-amber-600); /* High-contrast focus indicator */
   --color-border-selected: var(--primitive-neutral-900); /* Active tile border */
 
   /* --------------------------------------------------------------------------
    * 2.4 Brand & Action Roles
    * -------------------------------------------------------------------------- */
-  --color-primary: var(--primitive-indigo-600);
-  --color-primary-hover: var(--primitive-indigo-700);
+  --color-primary: var(--primitive-amber-700);
+  --color-primary-hover: var(--primitive-amber-800);
   --color-primary-foreground: var(--primitive-neutral-0);
 
   --color-secondary: var(--primitive-neutral-100);
@@ -56,7 +56,7 @@
    * 2.5 Semantic Feedback
    * -------------------------------------------------------------------------- */
   --color-success: var(--primitive-emerald-500);
-  --color-success-foreground: var(--primitive-neutral-0);
+  --color-success-foreground: var(--primitive-neutral-950);
   --color-success-muted: var(--primitive-emerald-50);
   --color-success-border: var(--primitive-emerald-200);
 
@@ -126,10 +126,10 @@
   /* --------------------------------------------------------------------------
    * 2.7 Focus, Selection & Interaction States
    * -------------------------------------------------------------------------- */
-  --color-focus-ring: var(--primitive-indigo-600);
+  --color-focus-ring: var(--primitive-amber-600);
   --color-focus-ring-offset: var(--primitive-neutral-0);
-  --color-selection-bg: var(--primitive-indigo-100);
-  --color-selection-fg: var(--primitive-indigo-900);
+  --color-selection-bg: var(--primitive-amber-200);
+  --color-selection-fg: var(--primitive-neutral-950);
 
   /* --------------------------------------------------------------------------
    * 2.8 Semantic Spacing Aliases
@@ -144,12 +144,12 @@
   /* --------------------------------------------------------------------------
    * 2.9 Semantic Radius Aliases
    * -------------------------------------------------------------------------- */
-  --radius-control: var(--primitive-radius-md); /* 8px inputs/buttons */
-  --radius-card: var(--primitive-radius-lg); /* 12px product/surface card */
-  --radius-surface: var(--primitive-radius-lg); /* 12px elevated containers */
-  --radius-badge: var(--primitive-radius-sm); /* 4px pills/tags */
-  --radius-modal: var(--primitive-radius-xl); /* 16px dialog surfaces */
-  --radius-drawer: var(--primitive-radius-xl); /* 16px bottom-sheet top radius */
+  --radius-control: var(--primitive-radius-lg); /* 8px inputs/buttons */
+  --radius-card: var(--primitive-radius-xl); /* 12px product/surface card */
+  --radius-surface: var(--primitive-radius-xl); /* 12px elevated containers */
+  --radius-badge: var(--primitive-radius-full); /* 4px pills/tags */
+  --radius-modal: var(--primitive-radius-2xl); /* 16px dialog surfaces */
+  --radius-drawer: var(--primitive-radius-2xl); /* 16px bottom-sheet top radius */
 
   /* --------------------------------------------------------------------------
    * 2.10 Semantic Sizing & Interactive Target Targets
@@ -225,12 +225,12 @@
   --color-border-subtle: var(--primitive-neutral-800);
   --color-border-default: var(--primitive-neutral-700);
   --color-border-strong: var(--primitive-neutral-600);
-  --color-border-focus: var(--primitive-indigo-400);
+  --color-border-focus: var(--primitive-amber-300);
   --color-border-selected: var(--primitive-neutral-100);
 
-  --color-primary: var(--primitive-indigo-500);
-  --color-primary-hover: var(--primitive-indigo-400);
-  --color-primary-foreground: var(--primitive-neutral-0);
+  --color-primary: var(--primitive-amber-300);
+  --color-primary-hover: var(--primitive-amber-200);
+  --color-primary-foreground: var(--primitive-neutral-950);
 
   --color-secondary: var(--primitive-neutral-800);
   --color-secondary-hover: var(--primitive-neutral-700);
@@ -260,6 +260,11 @@
   --color-info-muted: oklch(0.24 0.08 235);
   --color-info-border: var(--primitive-sky-800);
 
+  --color-success-foreground: var(--primitive-neutral-950);
+  --color-warning-foreground: var(--primitive-neutral-950);
+  --color-destructive-foreground: var(--primitive-neutral-950);
+  --color-info-foreground: var(--primitive-neutral-950);
+
   /* Commerce Overrides for Dark Mode */
   --color-commerce-price: var(--primitive-neutral-50);
   --color-commerce-price-sale: var(--primitive-crimson-400);
@@ -288,8 +293,8 @@
   --color-inventory-backorder: var(--primitive-sky-400);
   --color-inventory-backorder-bg: oklch(0.24 0.08 235);
 
-  --color-focus-ring: var(--primitive-indigo-400);
+  --color-focus-ring: var(--primitive-amber-300);
   --color-focus-ring-offset: var(--primitive-neutral-900);
-  --color-selection-bg: var(--primitive-indigo-900);
-  --color-selection-fg: var(--primitive-indigo-100);
+  --color-selection-bg: var(--primitive-amber-800);
+  --color-selection-fg: var(--primitive-neutral-50);
 }

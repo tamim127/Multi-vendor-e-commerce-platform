@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getDbPool, withTransaction } from '@/server/db/client';
@@ -5,6 +6,7 @@ import {
   confirmOrderReservationsInTx,
   releaseOrderReservationsInTx,
 } from './inventory-service';
+import { createRefundRequestInTx, paidShareMinor, releaseCouponInTx, restockItemsInTx } from './order-effects';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/security/http';
 
 export type OrderLifecycleStatus =
@@ -56,7 +58,9 @@ export async function transitionOrderLifecycle(
     actorRole: string;
     reason?: string;
   },
-  pool?: pg.Pool
+  pool?: pg.Pool,
+  /** Extra writes that must commit together with the transition (e.g. the payment record). */
+  inTx?: (client: pg.PoolClient) => Promise<void>
 ): Promise<{ previousStatus: string; newStatus: OrderLifecycleStatus }> {
   const targetPool = pool || getDbPool();
 
@@ -82,9 +86,20 @@ export async function transitionOrderLifecycle(
 
       let nextPaymentStatus = orderRes.rows[0]!.payment_status;
       if (params.targetStatus === 'confirmed') {
-        await confirmOrderReservationsInTx(client, params.orderId, params.actorId);
+        const confirmed = await confirmOrderReservationsInTx(client, params.orderId, params.actorId);
+        if (confirmed === 0) {
+          throw new ConflictError('The stock held for this order is no longer reserved. Please order again.');
+        }
         nextPaymentStatus = 'paid';
       } else if (params.targetStatus === 'cancelled') {
+        const shipped = await client.query(
+          `SELECT 1 FROM seller_packages WHERE order_id = $1 AND status IN ('shipped', 'delivered') LIMIT 1;`,
+          [params.orderId]
+        );
+        if (shipped.rows.length > 0) {
+          throw new ConflictError('Parts of this order have shipped, so it cannot be cancelled. Request a return instead.');
+        }
+
         await releaseOrderReservationsInTx(
           client,
           params.orderId,
@@ -92,27 +107,56 @@ export async function transitionOrderLifecycle(
           params.reason || 'Order cancelled',
           'released'
         );
-        // Restore confirmed stock if items had already been deducted directly
-        if (currentStatus === 'confirmed' || currentStatus === 'processing') {
-          const itemsRes = await client.query<{ offer_id: string | null; quantity: number }>(
-            'SELECT offer_id, quantity FROM order_items WHERE order_id = $1;',
-            [params.orderId]
-          );
-          for (const it of itemsRes.rows) {
-            if (it.offer_id) {
-              await client.query(
-                `UPDATE seller_offers
-                 SET stock_quantity = stock_quantity + $1,
-                     inventory_state = 'in_stock',
-                     updated_at = NOW()
-                 WHERE id = $2;`,
-                [it.quantity, it.offer_id]
-              );
-            }
-          }
+
+        if (currentStatus === 'pending_payment') {
+          nextPaymentStatus = 'failed';
+        } else {
+          // Stock was already deducted and the buyer has paid
+          await restockItemsInTx(client, params.orderId, params.actorId);
+          await createRefundRequestInTx(client, params.orderId, params.reason || 'Order cancelled');
+          nextPaymentStatus = 'refund_pending';
         }
-        nextPaymentStatus = 'failed';
+
+        await client.query(
+          `UPDATE seller_packages SET status = 'cancelled', fulfillment_status = 'cancelled', updated_at = NOW()
+           WHERE order_id = $1;`,
+          [params.orderId]
+        );
+        await client.query(`UPDATE order_items SET fulfillment_status = 'cancelled' WHERE order_id = $1;`, [
+          params.orderId,
+        ]);
+        await client.query(`UPDATE orders SET fulfillment_status = 'cancelled' WHERE id = $1;`, [params.orderId]);
+        await releaseCouponInTx(client, params.orderId);
+      } else if (params.targetStatus === 'refunded' || params.targetStatus === 'partially_refunded') {
+        nextPaymentStatus = params.targetStatus;
+      } else if (['processing', 'shipped', 'delivered'].includes(params.targetStatus)) {
+        // Keep packages and items in step with an order-level override
+        const from =
+          params.targetStatus === 'processing'
+            ? ['pending']
+            : params.targetStatus === 'shipped'
+              ? ['pending', 'processing']
+              : ['pending', 'processing', 'shipped'];
+        await client.query(
+          `UPDATE seller_packages
+           SET status = $2::text, fulfillment_status = $2::text,
+               dispatched_at = CASE WHEN $2::text <> 'processing' THEN COALESCE(dispatched_at, NOW()) ELSE dispatched_at END,
+               delivered_at = CASE WHEN $2::text = 'delivered' THEN NOW() ELSE delivered_at END,
+               updated_at = NOW()
+           WHERE order_id = $1 AND status = ANY($3);`,
+          [params.orderId, params.targetStatus, from]
+        );
+        await client.query(
+          `UPDATE order_items SET fulfillment_status = $2
+           WHERE order_id = $1 AND fulfillment_status = ANY($3);`,
+          [params.orderId, params.targetStatus, from]
+        );
+        if (params.targetStatus !== 'processing') {
+          await client.query(`UPDATE orders SET fulfillment_status = 'fulfilled' WHERE id = $1;`, [params.orderId]);
+        }
       }
+
+      await inTx?.(client);
 
       await client.query(
         `UPDATE orders
@@ -171,20 +215,28 @@ export async function transitionSellerPackageLifecycle(
     actorId: string;
   },
   pool?: pg.Pool
-): Promise<any> {
+): Promise<DbRow> {
   const targetPool = pool || getDbPool();
 
   return await withTransaction(
     async (client) => {
       // Lock the parent order first (same lock order as reservation expiry)
-      const orderRes = await client.query<{ status: string; payment_status: string }>(
-        `SELECT status, payment_status FROM orders
+      const orderRes = await client.query<{
+        status: string;
+        payment_status: string;
+        items_subtotal_minor: number;
+        discount_total_minor: number;
+        tax_total_minor: number;
+        grand_total_minor: number;
+      }>(
+        `SELECT status, payment_status, items_subtotal_minor, discount_total_minor, tax_total_minor, grand_total_minor
+         FROM orders
          WHERE id = (SELECT order_id FROM seller_packages WHERE id = $1)
          FOR UPDATE;`,
         [params.packageId]
       );
 
-      const pkgRes = await client.query<any>(
+      const pkgRes = await client.query<DbRow>(
         'SELECT * FROM seller_packages WHERE id = $1 FOR UPDATE;',
         [params.packageId]
       );
@@ -199,7 +251,12 @@ export async function transitionSellerPackageLifecycle(
       }
 
       const order = orderRes.rows[0];
-      if (!order || order.payment_status !== 'paid' || order.status === 'cancelled') {
+      if (
+        !order ||
+        !['paid', 'partially_refunded'].includes(order.payment_status) ||
+        order.status === 'cancelled' ||
+        order.status === 'refunded'
+      ) {
         throw new ConflictError('This order is not paid, so its packages cannot be fulfilled.');
       }
 
@@ -229,25 +286,41 @@ export async function transitionSellerPackageLifecycle(
         [params.packageId, params.targetStatus, nextCarrier, nextTracking]
       );
 
+      if (params.targetStatus === 'cancelled') {
+        // Before the items are marked cancelled, so they are still counted
+        await restockItemsInTx(client, pkg.order_id, params.actorId, params.packageId);
+        await createRefundRequestInTx(
+          client,
+          pkg.order_id,
+          `Seller cancelled package ${pkg.package_number}`,
+          paidShareMinor(order, Number(pkg.subtotal_minor)) + Number(pkg.shipping_minor)
+        );
+      }
+
       // Update order_items linked to this package
       await client.query(
         `UPDATE order_items
          SET fulfillment_status = $2, carrier = $3, tracking_number = $4
-         WHERE order_id = $1 AND seller_id = $5;`,
-        [pkg.order_id, params.targetStatus, nextCarrier, nextTracking, pkg.seller_id]
+         WHERE order_id = $1 AND package_id = $5;`,
+        [pkg.order_id, params.targetStatus, nextCarrier, nextTracking, params.packageId]
       );
 
-      // Derive parent order aggregate fulfillment status
+      // Derive parent order aggregate fulfillment status from the packages still being fulfilled
       const siblingPkgs = await client.query<{ status: string }>(
         'SELECT status FROM seller_packages WHERE order_id = $1;',
         [pkg.order_id]
       );
 
-      const statuses = siblingPkgs.rows.map((r) => r.status);
+      const statuses = siblingPkgs.rows.map((r) => r.status).filter((s) => s !== 'cancelled');
       let derivedOrderStatus: string | null = null;
       let derivedFulfillment = 'unfulfilled';
 
-      if (statuses.every((s) => s === 'delivered')) {
+      if (statuses.length === 0) {
+        derivedOrderStatus = 'cancelled';
+        derivedFulfillment = 'cancelled';
+        await client.query(`UPDATE orders SET payment_status = 'refund_pending' WHERE id = $1;`, [pkg.order_id]);
+        await releaseCouponInTx(client, pkg.order_id);
+      } else if (statuses.every((s) => s === 'delivered')) {
         derivedOrderStatus = 'delivered';
         derivedFulfillment = 'fulfilled';
       } else if (statuses.every((s) => s === 'shipped' || s === 'delivered')) {
@@ -263,7 +336,7 @@ export async function transitionSellerPackageLifecycle(
       if (derivedOrderStatus) {
         await client.query(
           `UPDATE orders
-           SET status = CASE WHEN status IN ('cancelled', 'refunded') THEN status ELSE $2 END,
+           SET status = CASE WHEN status IN ('cancelled', 'refunded', 'partially_refunded') THEN status ELSE $2 END,
                fulfillment_status = $3,
                carrier = COALESCE($4, carrier),
                tracking_number = COALESCE($5, tracking_number),

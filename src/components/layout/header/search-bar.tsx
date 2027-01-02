@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { Search, X, ArrowRight } from 'lucide-react';
+import Link from 'next/link';
+import { Search, X, ArrowRight, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export interface SearchBarProps extends React.FormHTMLAttributes<HTMLFormElement> {
@@ -12,148 +13,199 @@ export interface SearchBarProps extends React.FormHTMLAttributes<HTMLFormElement
   isLoading?: boolean;
   expanded?: boolean;
   compact?: boolean;
+  /** Show live product matches under the field. */
+  suggestions?: boolean;
 }
 
-/**
- * Enterprise Marketplace Search Bar UI Shell.
- * Supports visual focus states, keyboard clear affordance, shortcut hint, and accessible search landmarks.
- */
+interface Suggestion {
+  id: string;
+  slug: string;
+  title: { en: string };
+  brand?: { name: string };
+}
+
+function useSuggestions(query: string, enabled: boolean): { items: Suggestion[]; loading: boolean } {
+  const [items, setItems] = React.useState<Suggestion[]>([]);
+  const [loading, setLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    const q = query.trim();
+    if (!enabled || q.length < 2) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/catalog/products?limit=6&q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        const json = res.ok ? await res.json() : null;
+        setItems(Array.isArray(json?.data) ? json.data : []);
+        setLoading(false);
+      } catch {
+        // Suggestions are optional; submitting the form still works.
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, enabled]);
+
+  return { items, loading };
+}
+
 export function SearchBar({
-  placeholder = 'Search millions of products, verified merchants, and brands...',
+  placeholder = 'Search products, brands and stores...',
   initialQuery = '',
   onSearchSubmit,
   onQueryChange,
   isLoading = false,
   expanded = false,
   compact = false,
+  suggestions = false,
   className,
   ...props
 }: SearchBarProps): React.JSX.Element {
-  const [query, setQuery] = React.useState<string>(initialQuery);
-  const [isFocused, setIsFocused] = React.useState<boolean>(false);
+  const [query, setQuery] = React.useState(initialQuery);
+  const [open, setOpen] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const { items, loading } = useSuggestions(query, suggestions && open);
 
   React.useEffect(() => {
     setQuery(initialQuery);
   }, [initialQuery]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const val = e.target.value;
-    setQuery(val);
-    onQueryChange?.(val);
-  };
-
-  const handleClear = (): void => {
-    setQuery('');
-    onQueryChange?.('');
-    inputRef.current?.focus();
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (query.trim()) {
-        onSearchSubmit?.(query.trim());
+  // Ctrl/Cmd+K focuses the main search field.
+  React.useEffect(() => {
+    if (compact) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
       }
-    }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [compact]);
+
+  const update = (value: string): void => {
+    setQuery(value);
+    onQueryChange?.(value);
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>): void => {
+  const submit = (e: React.FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
-    if (query.trim()) {
-      onSearchSubmit?.(query.trim());
-    }
+    if (!query.trim()) return;
+    setOpen(false);
+    onSearchSubmit?.(query.trim());
   };
+
+  const showPanel = suggestions && open && query.trim().length >= 2;
 
   return (
     <form
       role="search"
       aria-label="Marketplace search"
-      onSubmit={handleSubmit}
-      className={cn(
-        'relative flex items-center w-full transition-all duration-200',
-        expanded ? 'max-w-3xl' : 'max-w-2xl',
-        className
-      )}
+      onSubmit={submit}
+      onFocus={() => setOpen(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setOpen(false);
+      }}
+      className={cn('relative flex w-full items-center', expanded ? 'max-w-3xl' : 'max-w-2xl', className)}
       {...props}
     >
       <div
         className={cn(
-          'relative flex items-center w-full rounded-full border bg-slate-100 dark:bg-[#18181B] p-1 pl-3.5 transition-all duration-200 shadow-inner',
-          isFocused
-            ? 'border-amber-500 ring-2 ring-amber-400/20 ring-offset-0 bg-white dark:bg-[#121214]'
-            : 'border-slate-200 hover:border-slate-300 dark:border-[#27272A] dark:hover:border-[#3F3F46]',
-          compact ? 'h-9' : 'h-11'
+          'flex w-full items-center rounded-full border border-border-subtle bg-surface-muted p-1 ps-4 transition-all duration-300',
+          'focus-within:border-accent focus-within:bg-surface focus-within:shadow-lg focus-within:shadow-amber-500/10 focus-within:ring-4 focus-within:ring-accent/15',
+          compact ? 'h-10' : 'h-12'
         )}
       >
-        {/* Leading Search Icon */}
-        <div className="flex items-center pl-1 pointer-events-none text-slate-400 dark:text-[#71717A] shrink-0">
-          <Search
-            className={cn(
-              'transition-colors',
-              compact ? 'size-4' : 'size-4.5',
-              isFocused && 'text-amber-500 dark:text-amber-400'
-            )}
-          />
-        </div>
-
-        {/* Input Element */}
+        <Search className="size-4.5 shrink-0 text-fg-muted" aria-hidden="true" />
         <input
           ref={inputRef}
           type="search"
           value={query}
-          onChange={handleInputChange}
-          onKeyDown={handleKeyDown}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
+          onChange={(e) => {
+            update(e.target.value);
+            setOpen(true);
+          }}
           placeholder={placeholder}
           aria-label="Search query"
           autoComplete="off"
           spellCheck="false"
-          className={cn(
-            'w-full bg-transparent px-3 text-sm text-slate-900 placeholder:text-slate-400 dark:text-white dark:placeholder:text-[#71717A]',
-            'focus:outline-none focus:ring-0 select-text font-normal',
-            '[&::-webkit-search-cancel-button]:hidden'
-          )}
+          className="w-full min-w-0 bg-transparent px-3 text-sm text-fg-primary outline-none placeholder:text-fg-muted focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
-
-        {/* Clear Affordance */}
-        {query && (
+        {query ? (
           <button
             type="button"
-            onClick={handleClear}
+            onClick={() => {
+              update('');
+              inputRef.current?.focus();
+            }}
             aria-label="Clear search input"
-            className="flex items-center justify-center p-1.5 mr-1 text-slate-400 hover:text-slate-900 dark:text-[#71717A] dark:hover:text-white rounded-full transition-colors cursor-pointer"
+            className="me-1 flex cursor-pointer items-center justify-center rounded-full p-1.5 text-fg-muted hover:bg-surface-muted hover:text-fg-primary"
           >
             <X className="size-4" />
           </button>
-        )}
-
-        {/* Keyboard shortcut hint (desktop only when idle) */}
-        {!query && !isFocused && !compact && (
-          <div className="hidden lg:flex items-center pr-3 pointer-events-none">
-            <kbd className="rounded-full border border-slate-200 bg-slate-200/60 dark:border-[#27272A] dark:bg-[#27272A]/60 px-2 py-0.5 text-[10px] font-mono text-slate-500 dark:text-[#A1A1AA]">
-              ⌘K
+        ) : (
+          !compact && (
+            <kbd className="pointer-events-none me-2 hidden whitespace-nowrap rounded-full border border-border-subtle px-2 py-0.5 font-mono text-[10px] text-fg-muted xl:block">
+              Ctrl K
             </kbd>
-          </div>
+          )
         )}
-
-        {/* Submit Button */}
         <button
           type="submit"
           disabled={isLoading}
           aria-label="Perform search"
           className={cn(
-            'flex items-center justify-center px-4 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-bold text-xs',
-            'hover:bg-amber-400 hover:text-slate-950 active:scale-95 transition-all cursor-pointer shrink-0 shadow-md',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400',
-            compact ? 'h-7' : 'h-9'
+            'flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-(image:--gradient-gold) px-4 text-xs font-bold text-neutral-950 transition-all hover:brightness-105 active:scale-95',
+            compact ? 'h-8' : 'h-10 px-5'
           )}
         >
-          <span className="hidden sm:inline font-bold">Search</span>
-          <ArrowRight className="sm:hidden size-4" />
+          <span className="hidden sm:inline">Search</span>
+          <ArrowRight className="size-4 sm:hidden rtl-mirror" />
         </button>
       </div>
+
+      {showPanel && (
+        <div
+          data-lenis-prevent
+          className="absolute inset-x-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-border-subtle bg-surface-elevated p-2 shadow-(--shadow-lift) animate-in fade-in-0 slide-in-from-top-2"
+        >
+          {loading && items.length === 0 ? (
+            <p className="flex items-center gap-2 px-3 py-4 text-sm text-fg-muted">
+              <Loader2 className="size-4 animate-spin" /> Searching...
+            </p>
+          ) : items.length === 0 ? (
+            <p className="px-3 py-4 text-sm text-fg-muted">No quick matches. Press Enter to search.</p>
+          ) : (
+            <ul>
+              {items.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    href={`/products/${item.slug}`}
+                    onClick={() => setOpen(false)}
+                    className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm text-fg-primary hover:bg-surface-muted focus-visible:bg-surface-muted"
+                  >
+                    <span className="truncate">{item.title.en}</span>
+                    <span className="shrink-0 text-xs text-fg-muted">{item.brand?.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </form>
   );
 }

@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type pg from 'pg';
 import { getTestPool } from './test-helper';
@@ -14,7 +15,7 @@ describe('Catalog Importer PostgreSQL Integration Tests', () => {
     await pool.end();
   });
 
-  const sampleProduct: any = {
+  const sampleProduct: DbRow = {
     id: 'prod-test-int-001',
     slug: 'test-macbook-pro-m3-integration',
     title: {
@@ -46,7 +47,7 @@ describe('Catalog Importer PostgreSQL Integration Tests', () => {
     },
   };
 
-  const sampleOffer: any = {
+  const sampleOffer: DbRow = {
     id: 'off-test-int-001',
     productId: 'prod-test-int-001',
     sellerId: 'seller-apex-tech',
@@ -119,7 +120,7 @@ describe('Catalog Importer PostgreSQL Integration Tests', () => {
   });
 
   it('detects duplicate product IDs within the import payload', async () => {
-    const duplicateProduct: any = {
+    const duplicateProduct: DbRow = {
       ...sampleProduct,
       slug: 'different-slug-but-same-id',
     };

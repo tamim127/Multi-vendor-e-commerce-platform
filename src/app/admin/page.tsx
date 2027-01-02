@@ -1,18 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminDashboardView } from '@/features/admin';
+import { AdminLayout, AdminDashboardView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Platform Administration | Aureon Marketplace',
-  description: 'Enterprise operations, GMV velocity, catalog moderation, and merchant management.',
+  title: 'Overview | Aureon Admin',
+  description: 'Marketplace activity and shortcuts.',
 };
 
-export default function AdminDashboardPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="analytics:read">
-      <AdminLayout>
-        <AdminDashboardView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Overview" subtitle="Marketplace activity and shortcuts.">
+      <AdminDashboardView />
+    </AdminLayout>
   );
 }

@@ -15,7 +15,7 @@ import type {
 
 export const MarketplaceCommissionConfigSchema: z.ZodType<MarketplaceCommissionConfig> = z.object({
   defaultCommissionPercent: z.number().min(0).max(50),
-  categoryOverrides: z.record(z.number().min(0).max(50)),
+  categoryOverrides: z.record(z.string(), z.number().min(0).max(50)),
 });
 
 export const SellerOnboardingConfigSchema: z.ZodType<SellerOnboardingConfig> = z.object({

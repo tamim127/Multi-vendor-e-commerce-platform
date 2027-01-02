@@ -129,12 +129,12 @@ export function PdpTabs({
 
         {/* 3. Reviews Tab */}
         <TabsContent value="reviews" className="mt-6">
-          <PdpReviewsSection ratingSummary={product.ratingSummary} reviews={reviews} />
+          <PdpReviewsSection productId={product.id} ratingSummary={product.ratingSummary} reviews={reviews} />
         </TabsContent>
 
         {/* 4. QA Tab */}
         <TabsContent value="qa" className="mt-6">
-          <PdpQaSection qaList={qaList} />
+          <PdpQaSection qaList={qaList} productTitle={product.title.en} />
         </TabsContent>
       </Tabs>
     </div>

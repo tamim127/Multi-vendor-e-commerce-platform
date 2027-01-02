@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type pg from 'pg';
 import { getTestPool } from './test-helper';
@@ -7,7 +8,7 @@ import { importCatalog } from '@/server/catalog/importer';
 describe('Order Placement & Concurrency PostgreSQL Integration Tests', () => {
   let pool: pg.Pool;
 
-  const testProduct: any = {
+  const testProduct: DbRow = {
     id: 'prod-order-test-100',
     slug: 'sony-wh1000xm5-order-test',
     title: { en: 'Sony WH-1000XM5 Noise Canceling Headphones' },
@@ -21,7 +22,7 @@ describe('Order Placement & Concurrency PostgreSQL Integration Tests', () => {
     status: 'active',
   };
 
-  const testOffer: any = {
+  const testOffer: DbRow = {
     id: 'off-order-test-100',
     productId: 'prod-order-test-100',
     sellerId: 'seller-apex-tech',

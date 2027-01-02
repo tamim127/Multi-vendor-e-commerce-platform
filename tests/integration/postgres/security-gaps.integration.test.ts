@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import crypto from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { closeDbPool, getDbPool } from '@/server/db/client';
@@ -52,7 +53,7 @@ describe('Security gaps: reservations, seller approval, moderation', () => {
           categoryBreadcrumbs: [],
           tags: [],
           status: 'active',
-        } as any,
+        } as DbRow,
       ],
       offers: [
         {
@@ -64,7 +65,7 @@ describe('Security gaps: reservations, seller approval, moderation', () => {
           inventory: { available: 20, state: 'in_stock' },
           condition: 'new',
           isBuyBoxWinner: true,
-        } as any,
+        } as DbRow,
       ],
       pool: getDbPool(),
     });

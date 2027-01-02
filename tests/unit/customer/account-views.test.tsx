@@ -5,8 +5,9 @@
  */
 
 import * as React from 'react';
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { mockApi } from '../api-mock';
 import { I18nProvider } from '@/lib/i18n';
 import { AuthProvider } from '@/features/auth';
 import { WishlistProvider } from '@/features/wishlist';
@@ -19,6 +20,51 @@ import {
   OrdersPageView,
   SettingsPageView,
 } from '@/features/account';
+
+const money = { amountMinor: 5000, currency: 'USD' };
+
+beforeEach(() => {
+  mockApi({
+    '/api/customer/addresses': [
+      {
+        id: 'addr-1',
+        fullName: 'Sarah Jenkins',
+        streetAddress: '742 Evergreen Terrace',
+        city: 'Austin',
+        stateProvince: 'TX',
+        postalCode: '78701',
+        countryCode: 'US',
+        phoneNumber: '+1 512-555-0199',
+        isDefaultShipping: true,
+        isDefaultBilling: true,
+      },
+    ],
+    '/api/orders': [
+      {
+        orderId: 'ORD-2026-981245',
+        status: 'delivered',
+        paymentStatus: 'paid',
+        fulfillmentStatus: 'delivered',
+        grandTotal: money,
+        createdAt: '2026-03-01T10:00:00Z',
+        itemCount: 0,
+        vendorPackages: [],
+      },
+    ],
+    '/api/returns': [],
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => '/account',
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 function renderWithProviders(ui: React.ReactElement) {
   return render(
@@ -54,24 +100,24 @@ describe('Account Feature — Profile View', () => {
 });
 
 describe('Account Feature — Addresses View', () => {
-  it('renders default shipping and billing address badges', () => {
+  it('renders default shipping and billing address badges', async () => {
     renderWithProviders(<AddressesPageView />);
-    expect(screen.getByText(/742 Evergreen Terrace/i)).toBeDefined();
+    expect(await screen.findByText(/742 Evergreen Terrace/i)).toBeDefined();
     expect(screen.getAllByText(/Default Shipping/i).length).toBeGreaterThan(0);
   });
 });
 
 describe('Account Feature — Orders View', () => {
-  it('renders demo customer order history cards with order IDs', () => {
+  it('renders order history from the API', async () => {
     renderWithProviders(<OrdersPageView />);
-    expect(screen.getByText(/ORD-2026-981245/i)).toBeDefined();
+    expect(await screen.findByText(/ORD-2026-981245/i)).toBeDefined();
   });
 });
 
 describe('Account Feature — Settings View', () => {
-  it('renders notification toggles and security section', () => {
+  it('renders notification toggles and password change', () => {
     renderWithProviders(<SettingsPageView />);
     expect(screen.getByText(/Order status updates via email/i)).toBeDefined();
-    expect(screen.getByText(/Two-Factor Authentication/i)).toBeDefined();
+    expect(screen.getByLabelText(/Current password/i)).toBeDefined();
   });
 });

@@ -1,3 +1,5 @@
+import type { DbRow } from '@/server/db/client';
+import type { CurrencyCode } from '@/lib/i18n/types';
 import type pg from 'pg';
 import type { Product } from '@/domains/catalog/types/product';
 import type { CatalogQueryParams, CatalogSortOption } from '@/domains/catalog/types/query';
@@ -9,12 +11,95 @@ import { createMoney } from '@/domains/catalog/utils/money';
 import { approvedSellerSql, visibleProductSql } from './visibility';
 import { DatabaseUnavailableError } from '@/server/security/http';
 
+export type CatalogQuery = Omit<CatalogQueryParams, 'sort'> & {
+  sort?: CatalogSortOption | 'trending';
+  /** Only products sold by this approved store; prices shown are that store's. */
+  sellerSlug?: string;
+  /** Only products with a marked-down offer or an active promotion. */
+  dealsOnly?: boolean;
+};
+
+/** A promotion with no target covers everything; a targeted one covers its category subtree. */
+const PROMOTED_CATEGORY_SQL = `
+  EXISTS (
+    SELECT 1 FROM promotions pr
+    WHERE pr.is_active = true AND pr.discount_percentage > 0
+      AND pr.starts_at <= NOW() AND (pr.ends_at IS NULL OR pr.ends_at > NOW())
+      AND (pr.target_category_id IS NULL OR p.category_id IN (
+        WITH RECURSIVE t AS (
+          SELECT pr.target_category_id AS id
+          UNION
+          SELECT c.id FROM categories c JOIN t ON c.parent_id = t.id
+        )
+        SELECT id FROM t
+      ))
+  )`;
+
+/** Units sold through paid orders in the last 30 days. */
+const TRENDING_SQL = `(
+  SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi
+  JOIN orders ord ON ord.id = oi.order_id
+  WHERE oi.product_id = p.id AND ord.payment_status = 'paid' AND ord.created_at > NOW() - INTERVAL '30 days'
+)`;
+
+/** Product counts per active category, including every descendant category. */
+const CATEGORY_COUNTS_SQL = `
+  WITH RECURSIVE tree AS (
+    SELECT id AS root, id FROM categories WHERE is_active = true
+    UNION
+    SELECT t.root, c.id FROM categories c JOIN tree t ON c.parent_id = t.id
+  )
+  SELECT c.id, c.slug, c.name_en, COUNT(p.id) AS cnt
+  FROM tree t
+  JOIN categories c ON c.id = t.root
+  LEFT JOIN products p ON p.category_id = t.id AND ${visibleProductSql('p')}
+  GROUP BY c.id, c.slug, c.name_en`;
+
+/** Price columns every product listing needs; expects the lateral join aliased `o`. */
+const OFFER_COLUMNS = `
+  o.price_minor AS lowest_price_minor,
+  o.compare_at_price_minor AS compare_at_price_minor,
+  o.currency AS offer_currency,
+  o.is_buy_box_winner,
+  o.id AS buy_box_offer_id`;
+
+function offerJoin(sellerCondition = ''): string {
+  return `
+    LEFT JOIN LATERAL (
+      SELECT id, price_minor, compare_at_price_minor, currency, is_buy_box_winner, stock_quantity, reserved_quantity
+      FROM seller_offers so
+      WHERE so.product_id = p.id AND ${approvedSellerSql('so')} ${sellerCondition}
+      ORDER BY is_buy_box_winner DESC, price_minor ASC
+      LIMIT 1
+    ) o ON true`;
+}
+
+function mapListingRow(row: DbRow): Product {
+  const prod = mapRowToProduct(row);
+  if (row.lowest_price_minor !== null && row.lowest_price_minor !== undefined) {
+    const currency = (row.offer_currency || 'USD') as CurrencyCode;
+    prod.offerSummary = {
+      offerCount: 1,
+      lowestPrice: createMoney(Number(row.lowest_price_minor), currency),
+      highestPrice: createMoney(Number(row.lowest_price_minor), currency),
+      buyBoxOfferId: row.buy_box_offer_id,
+      hasMultipleOffers: false,
+    };
+    if (Number(row.compare_at_price_minor) > Number(row.lowest_price_minor)) {
+      Object.assign(prod.offerSummary, {
+        compareAtPrice: createMoney(Number(row.compare_at_price_minor), currency),
+      });
+    }
+  }
+  return prod;
+}
+
 /**
  * Resolves PostgreSQL catalog queries authoritatively.
  * Fails closed when PostgreSQL is unavailable (never silently falls back to mock arrays).
  */
 export async function queryRealCatalog(
-  params: CatalogQueryParams = {},
+  params: CatalogQuery = {},
   pool?: pg.Pool
 ): Promise<CatalogDiscoveryResult> {
   const targetPool = pool || getDbPool();
@@ -27,10 +112,10 @@ export async function queryRealCatalog(
   const maxPriceMinor = params.maxPriceMinor;
   const minRating = params.minRating;
   const inStockOnly = params.inventoryStates?.includes('in_stock');
-  const sort: CatalogSortOption = params.sort || 'relevance';
+  const sort = params.sort || 'relevance';
 
   const conditions: string[] = [visibleProductSql('p')];
-  const values: any[] = [];
+  const values: unknown[] = [];
   let paramIndex = 1;
 
   if (query) {
@@ -81,12 +166,27 @@ export async function queryRealCatalog(
     paramIndex += 1;
   }
 
+  let sellerCondition = '';
+  if (params.sellerSlug) {
+    sellerCondition = `AND so.seller_id IN (SELECT id FROM sellers WHERE LOWER(slug) = $${paramIndex})`;
+    conditions.push(`o.id IS NOT NULL`);
+    values.push(params.sellerSlug.toLowerCase());
+    paramIndex += 1;
+  }
+
+  if (params.dealsOnly) {
+    conditions.push(`o.id IS NOT NULL AND (o.compare_at_price_minor > o.price_minor OR ${PROMOTED_CATEGORY_SQL})`);
+  }
+
   if (inStockOnly) {
     conditions.push(`(o.stock_quantity - COALESCE(o.reserved_quantity, 0)) > 0`);
   }
 
-  let orderBy = 'p.rating_avg DESC, p.rating_count DESC, p.id ASC';
+  let orderBy: string;
   switch (sort) {
+    case 'trending':
+      orderBy = `${TRENDING_SQL} DESC, p.rating_count DESC, p.created_at DESC, p.id ASC`;
+      break;
     case 'price_asc':
       orderBy = 'o.price_minor ASC NULLS LAST, p.id ASC';
       break;
@@ -112,15 +212,7 @@ export async function queryRealCatalog(
   }
 
   const whereClause = conditions.join(' AND ');
-  const lateralOfferJoin = `
-    LEFT JOIN LATERAL (
-      SELECT id, price_minor, compare_at_price_minor, currency, is_buy_box_winner, stock_quantity, reserved_quantity
-      FROM seller_offers so
-      WHERE so.product_id = p.id AND ${approvedSellerSql('so')}
-      ORDER BY is_buy_box_winner DESC, price_minor ASC
-      LIMIT 1
-    ) o ON true
-  `;
+  const lateralOfferJoin = offerJoin(sellerCondition);
 
   try {
     const countSql = `
@@ -139,11 +231,7 @@ export async function queryRealCatalog(
         p.*,
         b.name AS brand_name,
         b.slug AS brand_slug,
-        o.price_minor AS lowest_price_minor,
-        o.compare_at_price_minor AS compare_at_price_minor,
-        o.currency AS offer_currency,
-        o.is_buy_box_winner,
-        o.id AS buy_box_offer_id
+        ${OFFER_COLUMNS}
       FROM products p
       LEFT JOIN brands b ON p.brand_id = b.id
       ${lateralOfferJoin}
@@ -151,37 +239,18 @@ export async function queryRealCatalog(
       ORDER BY ${orderBy}
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
     `;
-    const dataRes = await dbQuery<any>(dataSql, [...values, limit, offset], targetPool);
+    const dataRes = await dbQuery<DbRow>(dataSql, [...values, limit, offset], targetPool);
 
-    const products: Product[] = dataRes.rows.map((row) => {
-      const prod = mapRowToProduct(row);
-      if (row.lowest_price_minor !== null && row.lowest_price_minor !== undefined) {
-        const currency = (row.offer_currency || 'USD') as any;
-        prod.offerSummary = {
-          offerCount: 1,
-          lowestPrice: createMoney(Number(row.lowest_price_minor), currency),
-          highestPrice: createMoney(Number(row.lowest_price_minor), currency),
-          buyBoxOfferId: row.buy_box_offer_id,
-          hasMultipleOffers: false,
-        };
-      }
-      return prod;
-    });
+    const products: Product[] = dataRes.rows.map(mapListingRow);
 
     // Real SQL Facet Counts from PostgreSQL
     const [catFacetRes, brandFacetRes, inStockRes] = await Promise.all([
-      dbQuery<any>(
-        `SELECT c.id, c.slug, c.name_en, COUNT(p.id) AS cnt
-         FROM categories c
-         LEFT JOIN products p ON p.category_id = c.id AND ${visibleProductSql('p')}
-         WHERE c.is_active = true
-         GROUP BY c.id, c.slug, c.name_en
-         ORDER BY cnt DESC, c.name_en ASC
-         LIMIT 20;`,
+      dbQuery<DbRow>(
+        `${CATEGORY_COUNTS_SQL} ORDER BY cnt DESC, c.name_en ASC LIMIT 20;`,
         [],
         targetPool
       ),
-      dbQuery<any>(
+      dbQuery<DbRow>(
         `SELECT b.id, b.slug, b.name, COUNT(p.id) AS cnt
          FROM brands b
          LEFT JOIN products p ON p.brand_id = b.id AND ${visibleProductSql('p')}
@@ -242,15 +311,15 @@ export async function getRealProductDetail(
   pool?: pg.Pool
 ): Promise<{
   product: Product;
-  offers: any[];
+  offers: DbRow[];
   relatedProducts: Product[];
-  reviews: any[];
-  qaList: any[];
+  reviews: DbRow[];
+  qaList: DbRow[];
 } | null> {
   const targetPool = pool || getDbPool();
   const clean = decodeURIComponent(identifier).trim();
 
-  const prodRes = await dbQuery<any>(
+  const prodRes = await dbQuery<DbRow>(
     `SELECT p.*, b.name AS brand_name, b.slug AS brand_slug,
             c.slug AS cat_slug, c.name_en AS cat_name
      FROM products p
@@ -268,7 +337,7 @@ export async function getRealProductDetail(
   const product = mapRowToProduct(row);
 
   const [offersRes, relatedRes, reviewsRes] = await Promise.all([
-    dbQuery<any>(
+    dbQuery<DbRow>(
       `SELECT so.*, s.name AS seller_name, s.slug AS seller_slug, s.is_verified AS seller_verified,
               s.rating_avg AS seller_rating_avg, s.rating_count AS seller_rating_count,
               s.positive_feedback_pct AS seller_positive_pct
@@ -279,16 +348,18 @@ export async function getRealProductDetail(
       [product.id],
       targetPool
     ),
-    dbQuery<any>(
-      `SELECT p.*, b.name AS brand_name, b.slug AS brand_slug
+    dbQuery<DbRow>(
+      `SELECT p.*, b.name AS brand_name, b.slug AS brand_slug, ${OFFER_COLUMNS}
        FROM products p
        LEFT JOIN brands b ON p.brand_id = b.id
+       ${offerJoin()}
        WHERE p.id != $1 AND ${visibleProductSql('p')} AND (p.category_id = $2 OR p.brand_id = $3)
+       ORDER BY (p.category_id = $2) DESC, p.rating_count DESC, p.id
        LIMIT 4;`,
       [product.id, product.categoryId, product.brand.id],
       targetPool
     ),
-    dbQuery<any>(
+    dbQuery<DbRow>(
       `SELECT * FROM reviews WHERE product_id = $1 AND status = 'approved' ORDER BY created_at DESC LIMIT 20;`,
       [product.id],
       targetPool
@@ -307,7 +378,7 @@ export async function getRealProductDetail(
         count: Number(o.seller_rating_count) || 0,
         positiveFeedbackPercent: Number(o.seller_positive_pct) || 98,
       },
-      badges: Boolean(o.seller_verified) ? ['authorized_dealer'] : [],
+      badges: o.seller_verified ? ['authorized_dealer'] : [],
     };
     return mapped;
   });
@@ -327,7 +398,7 @@ export async function getRealProductDetail(
   return {
     product,
     offers,
-    relatedProducts: relatedRes.rows.map(mapRowToProduct),
+    relatedProducts: relatedRes.rows.map(mapListingRow),
     reviews: reviewsRes.rows.map((r) => ({
       id: r.id,
       productId: r.product_id,
@@ -346,10 +417,10 @@ export async function getRealProductDetail(
 /**
  * Lists all brands directly from PostgreSQL with real active product counts.
  */
-export async function listCatalogBrands(query?: string, pool?: pg.Pool): Promise<Array<Record<string, any>>> {
+export async function listCatalogBrands(query?: string, pool?: pg.Pool): Promise<Array<Record<string, DbRow>>> {
   const targetPool = pool || getDbPool();
   const clean = (query || '').trim().toLowerCase();
-  const res = await dbQuery<any>(
+  const res = await dbQuery<DbRow>(
     `SELECT b.*, COUNT(p.id) AS product_count
      FROM brands b
      LEFT JOIN products p ON p.brand_id = b.id AND ${visibleProductSql('p')}
@@ -373,22 +444,22 @@ export async function listCatalogBrands(query?: string, pool?: pg.Pool): Promise
 export async function listCatalogCategories(
   options: { asTree?: boolean; parentId?: string | null } = {},
   pool?: pg.Pool
-): Promise<{ data: any[]; total: number }> {
+): Promise<{ data: DbRow[]; total: number }> {
   const targetPool = pool || getDbPool();
-  const res = await dbQuery<any>(
-    `SELECT c.*, COUNT(p.id) AS product_count
-     FROM categories c
-     LEFT JOIN products p ON p.category_id = c.id AND ${visibleProductSql('p')}
+  const res = await dbQuery<DbRow>(
+    `SELECT c.* FROM categories c
      WHERE c.is_active = true
-     GROUP BY c.id
      ORDER BY c.level ASC, c.sort_order ASC, c.name_en ASC;`,
     [],
     targetPool
   );
 
+  const totals = await dbQuery<{ id: string; cnt: string }>(`${CATEGORY_COUNTS_SQL};`, [], targetPool);
+  const countById = new Map(totals.rows.map((r) => [r.id, Number(r.cnt)]));
+
   let categories = res.rows.map((r) => ({
     ...mapRowToCategory(r),
-    productCount: parseInt(r.product_count || '0', 10),
+    productCount: countById.get(r.id) ?? 0,
   }));
 
   if (options.parentId !== undefined) {
@@ -411,9 +482,9 @@ export async function searchCatalogSuggestions(
 ): Promise<{
   query?: string;
   trendingSearches?: string[];
-  products: any[];
-  categories: any[];
-  brands: any[];
+  products: DbRow[];
+  categories: DbRow[];
+  brands: DbRow[];
 }> {
   const targetPool = pool || getDbPool();
   const clean = query.trim();
@@ -435,7 +506,7 @@ export async function searchCatalogSuggestions(
 
   const pattern = `%${clean}%`;
   const [prodRes, catRes, brandRes] = await Promise.all([
-    dbQuery<any>(
+    dbQuery<DbRow>(
       `SELECT p.id, p.title_en, p.slug, p.primary_image_url, p.rating_avg, b.name AS brand_name,
               o.price_minor, o.currency
        FROM products p
@@ -450,12 +521,12 @@ export async function searchCatalogSuggestions(
       [pattern, clean.toLowerCase()],
       targetPool
     ),
-    dbQuery<any>(
+    dbQuery<DbRow>(
       `SELECT id, name_en, slug FROM categories WHERE is_active = true AND (name_en ILIKE $1 OR slug ILIKE $1) LIMIT 4;`,
       [pattern],
       targetPool
     ),
-    dbQuery<any>(
+    dbQuery<DbRow>(
       `SELECT id, name, slug FROM brands WHERE name ILIKE $1 OR slug ILIKE $1 LIMIT 4;`,
       [pattern],
       targetPool
@@ -469,7 +540,7 @@ export async function searchCatalogSuggestions(
       title: p.title_en,
       slug: p.slug,
       thumbnail: p.primary_image_url || '',
-      price: createMoney(Number(p.price_minor || 0), (p.currency || 'USD') as any),
+      price: createMoney(Number(p.price_minor || 0), (p.currency || 'USD') as CurrencyCode),
       rating: Number(p.rating_avg || 0),
       brand: p.brand_name || '',
     })),

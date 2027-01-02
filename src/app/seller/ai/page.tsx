@@ -1,19 +1,14 @@
-'use client';
-
-import { SellerGuard } from '@/features/seller/components/seller-guard';
-import { SellerLayout } from '@/features/seller/components/seller-layout';
+import * as React from 'react';
+import type { Metadata } from 'next';
+import { SellerLayout } from '@/features/seller';
 import { SellerAiToolsView } from '@/features/ai/seller-ai/seller-ai-tools-view';
 
-export default function SellerAiPage(): React.JSX.Element {
+export const metadata: Metadata = { title: 'AI Studio | Aureon Seller Console' };
+
+export default function Page(): React.JSX.Element {
   return (
-    <SellerGuard>
-      <SellerLayout
-        title="Seller AI Optimization Studio"
-        subtitle="AI-assisted product title, copy, and SEO generation"
-      >
-        <SellerAiToolsView />
-      </SellerLayout>
-    </SellerGuard>
+    <SellerLayout title="AI studio" subtitle="Draft listing titles, descriptions and search copy.">
+      <SellerAiToolsView />
+    </SellerLayout>
   );
 }
-

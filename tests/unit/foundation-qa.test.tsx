@@ -233,10 +233,10 @@ describe('Phase 1G — Foundation QA & Acceptance Freeze Audit', () => {
       expect(screen.getByText('Security Architecture')).toBeDefined();
       expect(screen.getByText('Privacy Framework')).toBeDefined();
       expect(screen.getByText('Payment Standards Baseline')).toBeDefined();
-      expect(screen.getByText('Cross-Border Delivery')).toBeDefined();
+      expect(screen.getByText('Split Shipments')).toBeDefined();
       expect(screen.getByText('Payment Security')).toBeDefined();
       expect(screen.getByText('Return Policies')).toBeDefined();
-      expect(screen.getByText('Platform Support')).toBeDefined();
+      expect(screen.getByText('Help Centre')).toBeDefined();
     });
   });
 

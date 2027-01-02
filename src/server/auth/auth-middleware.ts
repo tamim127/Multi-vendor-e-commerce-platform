@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import type pg from 'pg';
 import {
   CSRF_COOKIE_NAME,
@@ -34,7 +34,11 @@ export function getCookieValue(request: Request, cookieName: string): string | n
     if (idx === -1) continue;
     const key = pair.slice(0, idx).trim();
     if (key === cookieName) {
-      return decodeURIComponent(pair.slice(idx + 1).trim());
+      try {
+        return decodeURIComponent(pair.slice(idx + 1).trim());
+      } catch {
+        return null; // Malformed escape: treat as no cookie rather than a 500
+      }
     }
   }
   return null;
@@ -73,13 +77,16 @@ export function attachAuthCookies(
   maxAgeSeconds: number,
   request?: Request
 ): void {
+  const httpsApp =
+    process.env.NODE_ENV === 'production' &&
+    (process.env['NEXT_PUBLIC_APP_URL']?.startsWith('https://') ?? false);
   const isSecure =
     process.env['FORCE_SECURE_COOKIES'] === 'true' ||
+    httpsApp ||
     (request
       ? request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() === 'https' ||
         request.url.startsWith('https://')
-      : process.env.NODE_ENV === 'production' &&
-        (process.env['NEXT_PUBLIC_APP_URL']?.startsWith('https://') ?? false));
+      : false);
 
   response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,

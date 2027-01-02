@@ -161,7 +161,7 @@ export async function requireAuth(
 export async function requireSellerAccess(
   request: Request,
   requestedSellerId?: string | null,
-  options?: { pool?: pg.Pool; skipCsrf?: boolean }
+  options?: { pool?: pg.Pool; skipCsrf?: boolean; requireApproved?: boolean }
 ): Promise<{ auth: AuthRequestContext; membership: SellerMembership }> {
   const auth = await requireAuth(request, options);
 
@@ -180,6 +180,10 @@ export async function requireSellerAccess(
 
   if (targetMembership.sellerStatus === 'suspended' || targetMembership.sellerStatus === 'rejected') {
     throw new ForbiddenError(`Merchant store status (${targetMembership.sellerStatus}) prohibits this operation.`);
+  }
+
+  if (options?.requireApproved && targetMembership.sellerStatus !== 'approved') {
+    throw new ForbiddenError('Your store must be approved before it can sell.');
   }
 
   return { auth, membership: targetMembership };

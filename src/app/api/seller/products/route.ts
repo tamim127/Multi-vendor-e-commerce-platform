@@ -33,7 +33,9 @@ export async function GET(request: Request): Promise<NextResponse> {
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const requestedSellerId = new URL(request.url).searchParams.get('sellerId');
-    const { auth, membership } = await requireSellerAccess(request, requestedSellerId);
+    const { auth, membership } = await requireSellerAccess(request, requestedSellerId, {
+      requireApproved: true,
+    });
     const body = await readJsonBody(request, 32768);
     const parsed = CreateProductOfferSchema.safeParse(body);
 

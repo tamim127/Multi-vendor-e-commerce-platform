@@ -7,6 +7,7 @@ import type { CustomerAddress, AddressUpsertInput } from '@/domains/customer/typ
 import type { WishlistItem } from '@/domains/customer/types/wishlist';
 import type { CustomerPreferences } from '@/domains/customer/types/customer';
 import type { CustomerOrder } from '@/domains/customer/types/order';
+import { approvedSellerSql, visibleProductSql } from '@/server/catalog/visibility';
 import { createMoney } from '@/domains/catalog/utils/money';
 
 function mapAddressRow(row: any): CustomerAddress {
@@ -47,12 +48,12 @@ export async function getCustomerWishlist(customerId: string, pool?: pg.Pool): P
      LEFT JOIN brands b ON b.id = p.brand_id
      LEFT JOIN LATERAL (
        SELECT id, price_minor, currency
-       FROM seller_offers
-       WHERE product_id = p.id
+       FROM seller_offers so
+       WHERE so.product_id = p.id AND ${approvedSellerSql('so')}
        ORDER BY is_buy_box_winner DESC, price_minor ASC
        LIMIT 1
      ) o ON true
-     WHERE wi.customer_id = $1
+     WHERE wi.customer_id = $1 AND ${visibleProductSql('p')}
      ORDER BY wi.created_at DESC;`,
     [customerId],
     pool

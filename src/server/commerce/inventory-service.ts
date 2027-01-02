@@ -247,84 +247,84 @@ export async function releaseOrderReservationsInTx(
   return count;
 }
 
+/** How long checkout holds stock for an unpaid order. */
+export function getReservationTtlSeconds(): number {
+  const minutes = Number(process.env['RESERVATION_TTL_MINUTES']);
+  return Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes * 60) : 1800;
+}
+
+const EXPIRY_BATCH_SIZE = 100;
+
 /**
- * Releases all expired inventory reservations across the database safely.
+ * Releases expired reservations and cancels the unpaid orders that held them.
+ * One transaction per order, locking the order first (same lock order as the
+ * payment and fulfillment transitions).
  */
 export async function expireStaleReservations(pool?: pg.Pool): Promise<number> {
   const targetPool = pool || getDbPool();
-  return await withTransaction(
-    async (client) => {
-      const expired = await client.query<{ id: string; offer_id: string; order_id: string | null; quantity: number }>(
-        `SELECT id, offer_id, order_id, quantity
-         FROM inventory_reservations
-         WHERE status = 'reserved' AND expires_at <= NOW()
-         ORDER BY offer_id ASC
-         FOR UPDATE;`
-      );
+  const stale = await targetPool.query<{ order_id: string }>(
+    `SELECT DISTINCT order_id
+     FROM inventory_reservations
+     WHERE status = 'reserved' AND expires_at <= NOW() AND order_id IS NOT NULL
+     ORDER BY order_id
+     LIMIT $1;`,
+    [EXPIRY_BATCH_SIZE]
+  );
 
-      let expiredCount = 0;
-      for (const row of expired.rows) {
-        const offerRes = await client.query<{ stock_quantity: number; reserved_quantity: number }>(
-          'SELECT stock_quantity, reserved_quantity FROM seller_offers WHERE id = $1 FOR UPDATE;',
-          [row.offer_id]
+  let expiredCount = 0;
+  for (const { order_id: orderId } of stale.rows) {
+    expiredCount += await withTransaction(
+      async (client) => {
+        const orderRes = await client.query<{ status: string }>(
+          'SELECT status FROM orders WHERE id = $1 FOR UPDATE;',
+          [orderId]
         );
-        if (offerRes.rows.length === 0) continue;
-
-        const offer = offerRes.rows[0]!;
-        const stockBefore = Number(offer.stock_quantity);
-        const reservedBefore = Number(offer.reserved_quantity);
-        const reservedAfter = Math.max(0, reservedBefore - row.quantity);
-        const availableAfter = stockBefore - reservedAfter;
-
-        await client.query(
-          `UPDATE seller_offers
-           SET reserved_quantity = $2,
-               inventory_state = CASE WHEN $3 <= 0 THEN 'out_of_stock' WHEN $3 <= 5 THEN 'low_stock' ELSE 'in_stock' END,
-               updated_at = NOW()
-           WHERE id = $1;`,
-          [row.offer_id, reservedAfter, availableAfter]
+        const stillExpired = await client.query(
+          `SELECT 1 FROM inventory_reservations
+           WHERE order_id = $1 AND status = 'reserved' AND expires_at <= NOW()
+           LIMIT 1;`,
+          [orderId]
         );
+        if (stillExpired.rows.length === 0) return 0;
 
-        await client.query(
-          `UPDATE inventory_reservations
-           SET status = 'expired', released_at = NOW(), updated_at = NOW()
-           WHERE id = $1;`,
-          [row.id]
+        const released = await releaseOrderReservationsInTx(
+          client,
+          orderId,
+          'system',
+          'Reservation TTL expired',
+          'expired'
         );
 
-        await client.query(
-          `INSERT INTO inventory_movements (
-             id, offer_id, order_id, actor_id, movement_type, quantity_delta,
-             stock_before, stock_after, reserved_before, reserved_after, reason
-           ) VALUES ($1, $2, $3, 'system', 'EXPIRE', $4, $5, $5, $6, $7, 'Reservation TTL expired');`,
-          [
-            `mov-${crypto.randomUUID().slice(0, 12)}`,
-            row.offer_id,
-            row.order_id,
-            row.quantity,
-            stockBefore,
-            reservedBefore,
-            reservedAfter,
-          ]
-        );
-
-        if (row.order_id) {
+        if (orderRes.rows[0]?.status === 'pending_payment') {
           await client.query(
-            `UPDATE orders
-             SET status = 'cancelled', payment_status = 'failed', updated_at = NOW()
-             WHERE id = $1 AND status = 'pending_payment';`,
-            [row.order_id]
+            `UPDATE orders SET status = 'cancelled', payment_status = 'failed', updated_at = NOW() WHERE id = $1;`,
+            [orderId]
+          );
+          await client.query(
+            `UPDATE seller_packages
+             SET status = 'cancelled', fulfillment_status = 'cancelled', updated_at = NOW()
+             WHERE order_id = $1;`,
+            [orderId]
+          );
+          await client.query(`UPDATE order_items SET fulfillment_status = 'cancelled' WHERE order_id = $1;`, [
+            orderId,
+          ]);
+          await client.query(
+            `INSERT INTO order_status_history (
+               id, order_id, scope, previous_status, new_status, actor_id, actor_role, reason
+             ) VALUES ($1, $2, 'order', 'pending_payment', 'cancelled', 'system', 'system', 'Payment not received before reservation expired');`,
+            [`osh-${crypto.randomUUID().slice(0, 12)}`, orderId]
           );
         }
 
-        expiredCount += 1;
-      }
+        return released;
+      },
+      undefined,
+      targetPool
+    );
+  }
 
-      return expiredCount;
-    },
-    undefined,
-    targetPool
-  );
+  return expiredCount;
 }
 
 /**

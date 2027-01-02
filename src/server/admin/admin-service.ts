@@ -187,8 +187,8 @@ export async function moderateSeller(
     async (client) => {
       const res = await client.query(
         `UPDATE sellers
-         SET status = $2,
-             is_verified = CASE WHEN $2 = 'approved' THEN true ELSE false END,
+         SET status = $2::text,
+             is_verified = CASE WHEN $2::text = 'approved' THEN true ELSE false END,
              updated_at = NOW()
          WHERE id = $1
          RETURNING *;`,
@@ -311,9 +311,9 @@ export async function moderateProduct(
     async (client) => {
       const res = await client.query(
         `UPDATE products
-         SET moderation_status = $2,
+         SET moderation_status = $2::text,
              moderation_reason = $3,
-             is_active = CASE WHEN $2 = 'approved' THEN true ELSE false END,
+             is_active = CASE WHEN $2::text = 'approved' THEN true ELSE false END,
              updated_at = NOW()
          WHERE id = $1
          RETURNING id, slug, moderation_status, is_active;`,

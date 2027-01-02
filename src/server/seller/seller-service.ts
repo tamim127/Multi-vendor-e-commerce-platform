@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { dbQuery, getDbPool, withTransaction } from '@/server/db/client';
 import { adjustSellerOfferStock } from '@/server/commerce/inventory-service';
 import { transitionSellerPackageLifecycle, type PackageLifecycleStatus } from '@/server/commerce/order-lifecycle';
+import { visibleProductSql } from '@/server/catalog/visibility';
 import { createMoney } from '@/domains/catalog/utils/money';
 import { NotFoundError, ValidationError } from '@/server/security/http';
 
@@ -212,6 +213,15 @@ export async function createSellerOfferListing(
   return await withTransaction(
     async (client) => {
       let productId = input.productId;
+      if (productId) {
+        const listed = await client.query(
+          `SELECT 1 FROM products p WHERE p.id = $1 AND ${visibleProductSql('p')};`,
+          [productId]
+        );
+        if (listed.rows.length === 0) {
+          throw new ValidationError('Offers can only be added to approved catalog products.');
+        }
+      }
       if (!productId) {
         productId = `prod-${crypto.randomUUID().slice(0, 12)}`;
         const slug = `${input.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80)}-${productId.slice(-6)}`;

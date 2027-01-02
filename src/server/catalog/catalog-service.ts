@@ -6,6 +6,7 @@ import { dbQuery, getDbPool } from '@/server/db/client';
 import { mapRowToBrand, mapRowToCategory, mapRowToOffer, mapRowToProduct } from '@/server/dataloaders';
 import { buildCategoryTree } from '@/domains/catalog/utils/tree';
 import { createMoney } from '@/domains/catalog/utils/money';
+import { approvedSellerSql, visibleProductSql } from './visibility';
 import { DatabaseUnavailableError } from '@/server/security/http';
 
 /**
@@ -28,7 +29,7 @@ export async function queryRealCatalog(
   const inStockOnly = params.inventoryStates?.includes('in_stock');
   const sort: CatalogSortOption = params.sort || 'relevance';
 
-  const conditions: string[] = [`p.is_active = true`, `p.moderation_status = 'approved'`];
+  const conditions: string[] = [visibleProductSql('p')];
   const values: any[] = [];
   let paramIndex = 1;
 
@@ -114,8 +115,8 @@ export async function queryRealCatalog(
   const lateralOfferJoin = `
     LEFT JOIN LATERAL (
       SELECT id, price_minor, compare_at_price_minor, currency, is_buy_box_winner, stock_quantity, reserved_quantity
-      FROM seller_offers
-      WHERE product_id = p.id
+      FROM seller_offers so
+      WHERE so.product_id = p.id AND ${approvedSellerSql('so')}
       ORDER BY is_buy_box_winner DESC, price_minor ASC
       LIMIT 1
     ) o ON true
@@ -172,7 +173,7 @@ export async function queryRealCatalog(
       dbQuery<any>(
         `SELECT c.id, c.slug, c.name_en, COUNT(p.id) AS cnt
          FROM categories c
-         LEFT JOIN products p ON p.category_id = c.id AND p.is_active = true
+         LEFT JOIN products p ON p.category_id = c.id AND ${visibleProductSql('p')}
          WHERE c.is_active = true
          GROUP BY c.id, c.slug, c.name_en
          ORDER BY cnt DESC, c.name_en ASC
@@ -183,7 +184,7 @@ export async function queryRealCatalog(
       dbQuery<any>(
         `SELECT b.id, b.slug, b.name, COUNT(p.id) AS cnt
          FROM brands b
-         LEFT JOIN products p ON p.brand_id = b.id AND p.is_active = true
+         LEFT JOIN products p ON p.brand_id = b.id AND ${visibleProductSql('p')}
          GROUP BY b.id, b.slug, b.name
          ORDER BY cnt DESC, b.name ASC
          LIMIT 20;`,
@@ -194,7 +195,7 @@ export async function queryRealCatalog(
         `SELECT COUNT(DISTINCT so.product_id) AS cnt
          FROM seller_offers so
          JOIN products p ON p.id = so.product_id
-         WHERE p.is_active = true AND (so.stock_quantity - COALESCE(so.reserved_quantity, 0)) > 0;`,
+         WHERE ${visibleProductSql('p')} AND ${approvedSellerSql('so')} AND (so.stock_quantity - COALESCE(so.reserved_quantity, 0)) > 0;`,
         [],
         targetPool
       ),
@@ -255,7 +256,7 @@ export async function getRealProductDetail(
      FROM products p
      LEFT JOIN brands b ON p.brand_id = b.id
      LEFT JOIN categories c ON p.category_id = c.id
-     WHERE LOWER(p.id) = LOWER($1) OR LOWER(p.slug) = LOWER($1)
+     WHERE (LOWER(p.id) = LOWER($1) OR LOWER(p.slug) = LOWER($1)) AND ${visibleProductSql('p')}
      LIMIT 1;`,
     [clean],
     targetPool
@@ -273,7 +274,7 @@ export async function getRealProductDetail(
               s.positive_feedback_pct AS seller_positive_pct
        FROM seller_offers so
        JOIN sellers s ON s.id = so.seller_id
-       WHERE so.product_id = $1
+       WHERE so.product_id = $1 AND s.status = 'approved'
        ORDER BY so.is_buy_box_winner DESC, so.price_minor ASC;`,
       [product.id],
       targetPool
@@ -282,7 +283,7 @@ export async function getRealProductDetail(
       `SELECT p.*, b.name AS brand_name, b.slug AS brand_slug
        FROM products p
        LEFT JOIN brands b ON p.brand_id = b.id
-       WHERE p.id != $1 AND p.is_active = true AND (p.category_id = $2 OR p.brand_id = $3)
+       WHERE p.id != $1 AND ${visibleProductSql('p')} AND (p.category_id = $2 OR p.brand_id = $3)
        LIMIT 4;`,
       [product.id, product.categoryId, product.brand.id],
       targetPool
@@ -351,7 +352,7 @@ export async function listCatalogBrands(query?: string, pool?: pg.Pool): Promise
   const res = await dbQuery<any>(
     `SELECT b.*, COUNT(p.id) AS product_count
      FROM brands b
-     LEFT JOIN products p ON p.brand_id = b.id AND p.is_active = true
+     LEFT JOIN products p ON p.brand_id = b.id AND ${visibleProductSql('p')}
      ${clean ? 'WHERE LOWER(b.name) LIKE $1 OR LOWER(b.slug) LIKE $1' : ''}
      GROUP BY b.id
      ORDER BY product_count DESC, b.name ASC;`,
@@ -377,7 +378,7 @@ export async function listCatalogCategories(
   const res = await dbQuery<any>(
     `SELECT c.*, COUNT(p.id) AS product_count
      FROM categories c
-     LEFT JOIN products p ON p.category_id = c.id AND p.is_active = true
+     LEFT JOIN products p ON p.category_id = c.id AND ${visibleProductSql('p')}
      WHERE c.is_active = true
      GROUP BY c.id
      ORDER BY c.level ASC, c.sort_order ASC, c.name_en ASC;`,
@@ -440,9 +441,10 @@ export async function searchCatalogSuggestions(
        FROM products p
        LEFT JOIN brands b ON b.id = p.brand_id
        LEFT JOIN LATERAL (
-         SELECT price_minor, currency FROM seller_offers WHERE product_id = p.id ORDER BY price_minor ASC LIMIT 1
+         SELECT price_minor, currency FROM seller_offers so
+         WHERE so.product_id = p.id AND ${approvedSellerSql('so')} ORDER BY price_minor ASC LIMIT 1
        ) o ON true
-       WHERE p.is_active = true AND (p.title_en ILIKE $1 OR p.description_en ILIKE $1 OR $2 = ANY(p.tags))
+       WHERE ${visibleProductSql('p')} AND (p.title_en ILIKE $1 OR p.description_en ILIKE $1 OR $2 = ANY(p.tags))
        ORDER BY p.rating_avg DESC
        LIMIT 6;`,
       [pattern, clean.toLowerCase()],

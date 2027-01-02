@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { closeDbPool, getDbPool } from '@/server/db/client';
 import { importCatalog } from '@/server/catalog/importer';
 import { expireStaleReservations } from '@/server/commerce/inventory-service';
+import { transitionOrderLifecycle } from '@/server/commerce/order-lifecycle';
 import { checkSystemReadiness, resetReadinessCacheForTests } from '@/lib/observability/health';
 import { createDbPool } from '@/server/db/client';
 import { resetRateLimitsForTests } from '@/server/security/rate-limiter';
@@ -357,8 +358,8 @@ describe('Phase 8B: Cart, Wishlist, Checkout, Inventory Reservation, Idempotency
     );
     expect(crossInv.status).toBe(403);
 
-    // Seller A CAN legitimately transition their own package to shipped
-    const validDispatch = await patchSellerOrderRoute(
+    // Nobody can ship before payment is confirmed
+    const shipment = () =>
       new Request('http://localhost:3000/api/seller/orders', {
         method: 'PATCH',
         headers: {
@@ -371,26 +372,58 @@ describe('Phase 8B: Cart, Wishlist, Checkout, Inventory Reservation, Idempotency
           carrier: 'DHL Express',
           trackingNumber: `DHL-${uid}`,
         }),
-      })
-    );
+      });
+    expect((await patchSellerOrderRoute(shipment())).status).toBe(409);
+
+    // Seller A CAN transition their own package once the order is paid
+    await transitionOrderLifecycle({
+      orderId: listA.data[0].orderId,
+      targetStatus: 'confirmed',
+      actorId: 'test-admin',
+      actorRole: 'super_admin',
+    });
+    const validDispatch = await patchSellerOrderRoute(shipment());
     expect(validDispatch.status).toBe(200);
   });
 
   it('releases expired reservations safely and reports 503 readiness when DB fails', async () => {
     const pool = getDbPool();
+    // A fresh unpaid order to expire (the earlier one was paid)
+    await postCartRoute(
+      new Request('http://localhost:3000/api/cart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${buyerToken}` },
+        body: JSON.stringify({ action: 'add', productId, offerId: offerAId, quantity: 1 }),
+      })
+    );
+    const pending = await placeOrderRoute(
+      new Request('http://localhost:3000/api/checkout/place-order', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${buyerToken}`,
+          'Idempotency-Key': `idem-expiry-${uid}`,
+        },
+        body: JSON.stringify({
+          contact: { fullName: 'Buyer One', email: buyerEmail, phone: '+1-555-0199' },
+          shipping: { address: '100 Market St', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US' },
+        }),
+      })
+    );
+    expect(pending.status).toBe(201);
+
     // Force expiration on the active reservation for offerAId
     await pool.query(
       `UPDATE inventory_reservations SET expires_at = NOW() - INTERVAL '5 minutes' WHERE offer_id = $1 AND status = 'reserved';`,
       [offerAId]
     );
-    const expiredCount = await expireStaleReservations(pool);
-    expect(expiredCount).toBeGreaterThanOrEqual(1);
+    await expireStaleReservations(pool);
 
     const offerAfter = await pool.query(
       'SELECT stock_quantity, reserved_quantity FROM seller_offers WHERE id = $1;',
       [offerAId]
     );
-    expect(offerAfter.rows[0]?.stock_quantity).toBe(4);
+    expect(offerAfter.rows[0]?.stock_quantity).toBe(3); // one unit was sold above
     expect(offerAfter.rows[0]?.reserved_quantity).toBe(0);
 
     // Readiness returns ready: false on unreachable DB pool

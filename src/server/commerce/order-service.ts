@@ -2,8 +2,13 @@ import type pg from 'pg';
 import crypto from 'node:crypto';
 import { getDbPool, withTransaction } from '@/server/db/client';
 import { appLogger } from '@/lib/observability/logger';
-import { reserveInventoryInTx } from './inventory-service';
-import { ForbiddenError, NotFoundError, ValidationError } from '@/server/security/http';
+import { getReservationTtlSeconds, reserveInventoryInTx } from './inventory-service';
+import { sweepStaleReservations } from './reservation-sweeper';
+import { approvedSellerSql, visibleProductSql } from '@/server/catalog/visibility';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/security/http';
+
+/** Unpaid orders one customer may hold stock with at the same time. */
+export const MAX_OPEN_UNPAID_ORDERS = 3;
 
 export interface OrderItemInput {
   offerId: string;
@@ -114,9 +119,34 @@ export async function placeMultiVendorOrder(
 
       const pendingReservationIds: string[] = [];
 
+      if (mode === 'reserve') {
+        // Serializes one customer's checkouts so the cap cannot be raced
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1));', [`checkout:${input.customerId}`]);
+        const open = await client.query<{ n: string }>(
+          `SELECT COUNT(DISTINCT order_id) AS n FROM inventory_reservations
+           WHERE customer_id = $1 AND status = 'reserved';`,
+          [input.customerId]
+        );
+        if (Number(open.rows[0]?.n || 0) >= MAX_OPEN_UNPAID_ORDERS) {
+          throw new ConflictError(
+            `You already have ${MAX_OPEN_UNPAID_ORDERS} orders awaiting payment. Complete one or wait for it to expire.`
+          );
+        }
+      }
+
       for (const item of sortedItems) {
         if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
           throw new ValidationError(`Invalid item quantity ${item.quantity} for offer ${item.offerId}`);
+        }
+
+        const sellable = await client.query(
+          `SELECT 1 FROM seller_offers so
+           JOIN products p ON p.id = so.product_id
+           WHERE so.id = $1 AND ${visibleProductSql('p')} AND ${approvedSellerSql('so')};`,
+          [item.offerId]
+        );
+        if (sellable.rows.length === 0) {
+          throw new ValidationError(`Offer ${item.offerId} is not available for purchase.`);
         }
 
         if (mode === 'reserve') {
@@ -126,7 +156,7 @@ export async function placeMultiVendorOrder(
             orderId: null,
             customerId: input.customerId,
             quantity: item.quantity,
-            ttlSeconds: 1800,
+            ttlSeconds: getReservationTtlSeconds(),
           });
           pendingReservationIds.push(reserved.reservationId);
 
@@ -475,6 +505,8 @@ export async function placeOrderFromCustomerCart(
     };
   }
 
+  await sweepStaleReservations(targetPool);
+
   // Resolve persisted cart items
   const cartRes = await targetPool.query<{ id: string; currency: string }>(
     `SELECT id, currency FROM carts
@@ -494,9 +526,15 @@ export async function placeOrderFromCustomerCart(
     seller_id: string;
     variant_id: string;
     quantity: number;
-  }>('SELECT offer_id, product_id, seller_id, variant_id, quantity FROM cart_items WHERE cart_id = $1;', [
-    cartId,
-  ]);
+  }>(
+    // Same filter as the cart view, so the order matches what the shopper sees
+    `SELECT ci.offer_id, ci.product_id, ci.seller_id, ci.variant_id, ci.quantity
+     FROM cart_items ci
+     JOIN seller_offers so ON so.id = ci.offer_id
+     JOIN products p ON p.id = so.product_id
+     WHERE ci.cart_id = $1 AND ${visibleProductSql('p')} AND ${approvedSellerSql('so')};`,
+    [cartId]
+  );
 
   if (cartItemsRes.rows.length === 0) {
     throw new ValidationError('Cannot place order with an empty cart.');

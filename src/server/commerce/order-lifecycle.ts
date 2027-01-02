@@ -176,6 +176,14 @@ export async function transitionSellerPackageLifecycle(
 
   return await withTransaction(
     async (client) => {
+      // Lock the parent order first (same lock order as reservation expiry)
+      const orderRes = await client.query<{ status: string; payment_status: string }>(
+        `SELECT status, payment_status FROM orders
+         WHERE id = (SELECT order_id FROM seller_packages WHERE id = $1)
+         FOR UPDATE;`,
+        [params.packageId]
+      );
+
       const pkgRes = await client.query<any>(
         'SELECT * FROM seller_packages WHERE id = $1 FOR UPDATE;',
         [params.packageId]
@@ -188,6 +196,11 @@ export async function transitionSellerPackageLifecycle(
       const pkg = pkgRes.rows[0];
       if (pkg.seller_id !== params.sellerId) {
         throw new ForbiddenError('Cannot update fulfillment package belonging to another seller.');
+      }
+
+      const order = orderRes.rows[0];
+      if (!order || order.payment_status !== 'paid' || order.status === 'cancelled') {
+        throw new ConflictError('This order is not paid, so its packages cannot be fulfilled.');
       }
 
       const currentStatus = (pkg.status || 'pending') as PackageLifecycleStatus;

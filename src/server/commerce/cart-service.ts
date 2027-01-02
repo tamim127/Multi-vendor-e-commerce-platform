@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getDbPool, withTransaction } from '@/server/db/client';
 import { generateSecureToken, hashToken } from '@/server/security/crypto';
+import { approvedSellerSql, visibleProductSql } from '@/server/catalog/visibility';
+import { sweepStaleReservations } from './reservation-sweeper';
 import { buildCartState } from '@/domains/cart/utils/calculations';
 import type { Cart, CartItem } from '@/domains/cart/types/cart';
 import type { CurrencyCode } from '@/domains/catalog/types/pricing';
@@ -96,7 +98,7 @@ async function loadCartItemsWithClient(
      JOIN products p ON p.id = ci.product_id
      JOIN seller_offers so ON so.id = ci.offer_id
      JOIN sellers s ON s.id = ci.seller_id
-     WHERE ci.cart_id = $1
+     WHERE ci.cart_id = $1 AND ${visibleProductSql('p')} AND ${approvedSellerSql('so')}
      ORDER BY ci.created_at ASC;`,
     [cartId]
   );
@@ -222,14 +224,17 @@ export async function addCartItem(
     throw new ValidationError(`Quantity must be an integer between 1 and ${MAX_ITEM_QTY}.`);
   }
 
+  await sweepStaleReservations(targetPool);
+
   return await withTransaction(
     async (client) => {
       const resolvedCart = await resolveOrCreateCartRow(client, identity);
 
       // Resolve authoritative seller offer from PostgreSQL (never trust client price!)
+      const sellable = `${visibleProductSql('p')} AND ${approvedSellerSql('so')}`;
       const offerRes = input.offerId
         ? await client.query<any>(
-            `SELECT so.*, p.is_active AS product_active
+            `SELECT so.*, (${sellable}) AS sellable
              FROM seller_offers so
              JOIN products p ON p.id = so.product_id
              WHERE so.id = $1
@@ -237,10 +242,10 @@ export async function addCartItem(
             [input.offerId]
           )
         : await client.query<any>(
-            `SELECT so.*, p.is_active AS product_active
+            `SELECT so.*, true AS sellable
              FROM seller_offers so
              JOIN products p ON p.id = so.product_id
-             WHERE so.product_id = $1
+             WHERE so.product_id = $1 AND ${sellable}
              ORDER BY so.is_buy_box_winner DESC, so.price_minor ASC
              LIMIT 1;`,
             [input.productId]
@@ -251,7 +256,7 @@ export async function addCartItem(
       }
 
       const offer = offerRes.rows[0];
-      if (!offer.product_active) {
+      if (!offer.sellable) {
         throw new ValidationError('This product is currently unavailable.');
       }
       if (offer.product_id !== input.productId) {
@@ -466,7 +471,8 @@ export async function mergeGuestCartIntoCustomerCart(
         `SELECT ci.*, so.stock_quantity, so.reserved_quantity, so.price_minor
          FROM cart_items ci
          JOIN seller_offers so ON so.id = ci.offer_id
-         WHERE ci.cart_id = $1;`,
+         JOIN products p ON p.id = so.product_id
+         WHERE ci.cart_id = $1 AND ${visibleProductSql('p')} AND ${approvedSellerSql('so')};`,
         [guestCartId]
       );
 

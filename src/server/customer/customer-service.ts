@@ -1,15 +1,20 @@
+import type { DbRow } from '@/server/db/client';
+import type { CurrencyCode } from '@/lib/i18n/types';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { dbQuery, getDbPool, withTransaction } from '@/server/db/client';
 import { mapRowToProduct } from '@/server/dataloaders';
-import { NotFoundError } from '@/server/security/http';
+import { NotFoundError, ValidationError } from '@/server/security/http';
+import { getRolePermissions } from '@/domains/admin/utils/rbac';
+import type { AdminRole } from '@/domains/admin/types/admin';
 import type { CustomerAddress, AddressUpsertInput } from '@/domains/customer/types/address';
 import type { WishlistItem } from '@/domains/customer/types/wishlist';
 import type { CustomerPreferences } from '@/domains/customer/types/customer';
 import type { CustomerOrder } from '@/domains/customer/types/order';
+import { approvedSellerSql, visibleProductSql } from '@/server/catalog/visibility';
 import { createMoney } from '@/domains/catalog/utils/money';
 
-function mapAddressRow(row: any): CustomerAddress {
+function mapAddressRow(row: DbRow): CustomerAddress {
   return {
     id: row.id,
     customerId: row.customer_id,
@@ -29,11 +34,29 @@ function mapAddressRow(row: any): CustomerAddress {
   };
 }
 
+const MAX_ADDRESSES = 20;
+
+/** Whether an actor's admin role grants reading other customers' orders. */
+async function canReadAnyOrder(actorId: string, pool: pg.Pool): Promise<boolean> {
+  const res = await pool.query<{ admin_role: AdminRole | null; admin_permissions: string[] | null }>(
+    `SELECT admin_role, admin_permissions FROM customers
+     WHERE id = $1 AND role = 'admin' AND status = 'active';`,
+    [actorId]
+  );
+  const row = res.rows[0];
+  if (!row?.admin_role) return false;
+  return (
+    row.admin_role === 'super_admin' ||
+    getRolePermissions(row.admin_role).includes('orders:read') ||
+    Boolean(row.admin_permissions?.includes('orders:read'))
+  );
+}
+
 /**
  * Wishlist CRUD (PostgreSQL-backed, strictly scoped to authenticated customerId)
  */
 export async function getCustomerWishlist(customerId: string, pool?: pg.Pool): Promise<WishlistItem[]> {
-  const res = await dbQuery<any>(
+  const res = await dbQuery<DbRow>(
     `SELECT
        wi.created_at AS wish_added_at,
        p.*,
@@ -47,12 +70,12 @@ export async function getCustomerWishlist(customerId: string, pool?: pg.Pool): P
      LEFT JOIN brands b ON b.id = p.brand_id
      LEFT JOIN LATERAL (
        SELECT id, price_minor, currency
-       FROM seller_offers
-       WHERE product_id = p.id
+       FROM seller_offers so
+       WHERE so.product_id = p.id AND ${approvedSellerSql('so')}
        ORDER BY is_buy_box_winner DESC, price_minor ASC
        LIMIT 1
      ) o ON true
-     WHERE wi.customer_id = $1
+     WHERE wi.customer_id = $1 AND ${visibleProductSql('p')}
      ORDER BY wi.created_at DESC;`,
     [customerId],
     pool
@@ -63,8 +86,8 @@ export async function getCustomerWishlist(customerId: string, pool?: pg.Pool): P
     if (row.lowest_price_minor !== null && row.lowest_price_minor !== undefined) {
       prod.offerSummary = {
         offerCount: 1,
-        lowestPrice: createMoney(Number(row.lowest_price_minor), (row.offer_currency || 'USD') as any),
-        highestPrice: createMoney(Number(row.lowest_price_minor), (row.offer_currency || 'USD') as any),
+        lowestPrice: createMoney(Number(row.lowest_price_minor), (row.offer_currency || 'USD') as CurrencyCode),
+        highestPrice: createMoney(Number(row.lowest_price_minor), (row.offer_currency || 'USD') as CurrencyCode),
         buyBoxOfferId: row.buy_box_offer_id,
         hasMultipleOffers: false,
       };
@@ -149,6 +172,16 @@ export async function createCustomerAddress(
 ): Promise<CustomerAddress> {
   return await withTransaction(
     async (client) => {
+      // Serialise per customer so the cap holds under parallel requests.
+      await client.query('SELECT id FROM customers WHERE id = $1 FOR UPDATE;', [customerId]);
+      const count = await client.query<{ n: number }>(
+        'SELECT COUNT(*)::int AS n FROM customer_addresses WHERE customer_id = $1;',
+        [customerId]
+      );
+      if (count.rows[0]!.n >= MAX_ADDRESSES) {
+        throw new ValidationError(`You can save at most ${MAX_ADDRESSES} addresses.`);
+      }
+
       if (input.isDefaultShipping) {
         await client.query(
           'UPDATE customer_addresses SET is_default_shipping = false WHERE customer_id = $1;',
@@ -291,7 +324,7 @@ export async function updateCustomerProfileAndPreferences(
     preferences?: Partial<CustomerPreferences>;
   },
   pool?: pg.Pool
-): Promise<any> {
+): Promise<DbRow> {
   return await withTransaction(
     async (client) => {
       const existing = await client.query('SELECT * FROM customers WHERE id = $1 FOR UPDATE;', [
@@ -342,7 +375,7 @@ export async function listCustomerOrders(
 ): Promise<CustomerOrder[]> {
   const targetPool = pool || getDbPool();
   const conditions: string[] = ['o.customer_id = $1'];
-  const values: any[] = [customerId];
+  const values: unknown[] = [customerId];
   let idx = 2;
 
   if (filters?.status && filters.status !== 'all') {
@@ -354,7 +387,6 @@ export async function listCustomerOrders(
   if (filters?.q) {
     conditions.push(`(o.id ILIKE $${idx} OR o.tracking_number ILIKE $${idx} OR o.carrier ILIKE $${idx})`);
     values.push(`%${filters.q}%`);
-    idx++;
   }
 
   const ordersRes = await targetPool.query(
@@ -377,7 +409,8 @@ export async function getCustomerOrderById(
   pool?: pg.Pool
 ): Promise<CustomerOrder | null> {
   const targetPool = pool || getDbPool();
-  const res = allowAdminOverride
+  // The caller's flag is only a request: the actor's permission is checked here.
+  const res = allowAdminOverride && (await canReadAnyOrder(actorCustomerId, targetPool))
     ? await targetPool.query('SELECT * FROM orders WHERE id = $1 OR tracking_number = $1 LIMIT 1;', [orderId])
     : await targetPool.query(
         'SELECT * FROM orders WHERE (id = $1 OR tracking_number = $1) AND customer_id = $2 LIMIT 1;',
@@ -386,7 +419,7 @@ export async function getCustomerOrderById(
 
   if (res.rows.length === 0) return null;
   const o = res.rows[0];
-  const currency = (o.currency || 'USD') as any;
+  const currency = (o.currency || 'USD') as CurrencyCode;
 
   const pkgRes = await targetPool.query(
     `SELECT sp.*, s.name AS seller_name
@@ -464,6 +497,9 @@ export async function getCustomerOrderById(
     currency,
     itemsSubtotal: createMoney(Number(o.items_subtotal_minor), currency),
     shippingTotal: createMoney(Number(o.shipping_total_minor || 0), currency),
+    discountTotal: createMoney(Number(o.discount_total_minor || 0), currency),
+    couponCode: o.coupon_code || undefined,
+    taxTotal: createMoney(Number(o.tax_total_minor || 0), currency),
     grandTotal: createMoney(Number(o.grand_total_minor), currency),
     itemCount: Number(o.item_count),
     status: o.status,

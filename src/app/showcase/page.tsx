@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { ProductCard, type ProductCardVariant } from '@/components/product-card';
-import { MOCK_PRODUCTS } from '@/domains/catalog/fixtures';
+import { CORE_PRODUCTS as MOCK_PRODUCTS } from '@/domains/catalog/fixtures/products.core.fixture';
 import { useTheme } from '@/lib/theme/theme-context';
 import {
   Button,

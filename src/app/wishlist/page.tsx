@@ -5,7 +5,7 @@ import { Container } from '@/components/layout/container/container';
 import { WishlistPageView } from '@/features/wishlist';
 
 export const metadata: Metadata = {
-  title: 'My Wishlist | Marketplace',
+  title: 'Wishlist | Aureon',
   description: 'Your saved products across top multi-vendor brands and merchants.',
 };
 

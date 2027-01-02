@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { searchCatalogSuggestions } from '@/server/catalog/catalog-service';
 import { apiSuccess, handleApiError } from '@/server/security/http';
 

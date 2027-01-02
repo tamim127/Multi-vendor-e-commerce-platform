@@ -1,21 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminCustomersView } from '@/features/admin';
+import { AdminLayout, AdminCustomersView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Customer Directory | Admin Platform',
-  description: 'Manage buyer identities, lifetime orders, and compliance moderation.',
+  title: 'Customers | Aureon Admin',
+  description: 'Accounts and their status.',
 };
 
-export default function AdminCustomersPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="customers:read">
-      <AdminLayout
-        title="Customer Directory & Accounts"
-        subtitle="Manage customer profiles, lifetime purchases, and account access statuses."
-      >
-        <AdminCustomersView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Customers" subtitle="Accounts and their status.">
+      <AdminCustomersView />
+    </AdminLayout>
   );
 }

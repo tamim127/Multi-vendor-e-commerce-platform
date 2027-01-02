@@ -25,6 +25,7 @@ export async function sendTransactionalEmail(params: {
     try {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
+        signal: AbortSignal.timeout(5000),
         headers: {
           Authorization: `Bearer ${resendKey}`,
           'Content-Type': 'application/json',

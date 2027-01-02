@@ -1,9 +1,12 @@
+import type { DbRow } from '@/server/db/client';
+import type { CurrencyCode } from '@/lib/i18n/types';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { checkDatabaseHealth, dbQuery, getDbPool, withTransaction } from '@/server/db/client';
 import { transitionOrderLifecycle, type OrderLifecycleStatus } from '@/server/commerce/order-lifecycle';
+import { createRefundRequestInTx, restockReturnInTx } from '@/server/commerce/order-effects';
 import { createMoney } from '@/domains/catalog/utils/money';
-import { NotFoundError, ValidationError } from '@/server/security/http';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/security/http';
 
 export async function recordAdminAuditLog(
   client: pg.Pool | pg.PoolClient,
@@ -40,7 +43,7 @@ export async function recordAdminAuditLog(
 /**
  * Computes real platform KPIs directly from PostgreSQL tables.
  */
-export async function getAdminRealMetrics(timeframe: string, pool?: pg.Pool): Promise<Record<string, any>> {
+export async function getAdminRealMetrics(timeframe: string, pool?: pg.Pool): Promise<Record<string, DbRow>> {
   const targetPool = pool || getDbPool();
   const intervalClause =
     timeframe === 'last_7_days'
@@ -139,7 +142,7 @@ export async function getAdminRealMetrics(timeframe: string, pool?: pg.Pool): Pr
 export async function listAdminSellers(
   query?: string,
   pool?: pg.Pool
-): Promise<{ sellers: any[]; applications: any[] }> {
+): Promise<{ sellers: DbRow[]; applications: DbRow[] }> {
   const targetPool = pool || getDbPool();
   const clean = (query || '').trim().toLowerCase();
 
@@ -182,13 +185,13 @@ export async function moderateSeller(
     actorRole: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return await withTransaction(
     async (client) => {
       const res = await client.query(
         `UPDATE sellers
-         SET status = $2,
-             is_verified = CASE WHEN $2 = 'approved' THEN true ELSE false END,
+         SET status = $2::text,
+             is_verified = CASE WHEN $2::text = 'approved' THEN true ELSE false END,
              updated_at = NOW()
          WHERE id = $1
          RETURNING *;`,
@@ -225,11 +228,11 @@ export async function moderateSeller(
   );
 }
 
-export async function listAdminCustomers(pool?: pg.Pool): Promise<Array<Record<string, any>>> {
-  const res = await dbQuery<any>(
+export async function listAdminCustomers(pool?: pg.Pool): Promise<Array<Record<string, DbRow>>> {
+  const res = await dbQuery<DbRow>(
     `SELECT c.id, c.email, c.first_name, c.last_name, c.status, c.role, c.email_verified, c.created_at,
             COUNT(DISTINCT o.id) AS orders_count,
-            COALESCE(SUM(o.grand_total_minor), 0) AS total_spent_minor
+            COALESCE(SUM(o.grand_total_minor) FILTER (WHERE o.status NOT IN ('cancelled', 'pending_payment')), 0) AS total_spent_minor
      FROM customers c
      LEFT JOIN orders o ON o.customer_id = c.id
      GROUP BY c.id
@@ -262,9 +265,38 @@ export async function moderateCustomer(
     actorRole: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
+  if (params.customerId === params.actorId) {
+    throw new ForbiddenError('You cannot change the status of your own account.');
+  }
+
   return await withTransaction(
     async (client) => {
+      const targetRes = await client.query<{ role: string; admin_role: string | null }>(
+        'SELECT role, admin_role FROM customers WHERE id = $1;',
+        [params.customerId]
+      );
+      const target = targetRes.rows[0];
+      if (!target) throw new NotFoundError('Customer not found.');
+
+      if ((target.role === 'admin' || target.admin_role) && params.actorRole !== 'super_admin') {
+        throw new ForbiddenError('Only a super administrator can change an administrator account.');
+      }
+
+      if (target.admin_role === 'super_admin' && params.status !== 'active') {
+        // Lock all super admins in one order so two of them cannot suspend each other at once.
+        const supers = await client.query<{ id: string }>(
+          `SELECT id FROM customers WHERE admin_role = 'super_admin' AND status = 'active'
+           ORDER BY id FOR UPDATE;`
+        );
+        if (!supers.rows.some((r) => r.id !== params.customerId)) {
+          throw new ConflictError('The last active super administrator cannot be suspended.');
+        }
+        if (!supers.rows.some((r) => r.id === params.actorId)) {
+          throw new ForbiddenError('Your super administrator account is no longer active.');
+        }
+      }
+
       const res = await client.query(
         `UPDATE customers SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING id, email, status;`,
         [params.customerId, params.status]
@@ -306,14 +338,14 @@ export async function moderateProduct(
     actorRole: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return await withTransaction(
     async (client) => {
       const res = await client.query(
         `UPDATE products
-         SET moderation_status = $2,
+         SET moderation_status = $2::text,
              moderation_reason = $3,
-             is_active = CASE WHEN $2 = 'approved' THEN true ELSE false END,
+             is_active = CASE WHEN $2::text = 'approved' THEN true ELSE false END,
              updated_at = NOW()
          WHERE id = $1
          RETURNING id, slug, moderation_status, is_active;`,
@@ -358,7 +390,7 @@ export async function createOrToggleAdminCategory(
         actorRole: string;
       },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return await withTransaction(
     async (client) => {
       if (params.mode === 'create') {
@@ -414,8 +446,8 @@ export async function createOrToggleAdminCategory(
   );
 }
 
-export async function listAdminOrders(pool?: pg.Pool): Promise<Array<Record<string, any>>> {
-  const res = await dbQuery<any>(
+export async function listAdminOrders(pool?: pg.Pool): Promise<Array<Record<string, DbRow>>> {
+  const res = await dbQuery<DbRow>(
     `SELECT o.*, c.email AS customer_email, c.first_name, c.last_name
      FROM orders o
      LEFT JOIN customers c ON c.id = o.customer_id
@@ -433,7 +465,7 @@ export async function listAdminOrders(pool?: pg.Pool): Promise<Array<Record<stri
     paymentStatus: o.payment_status || 'pending_payment',
     fulfillmentStatus: o.fulfillment_status || 'unfulfilled',
     itemCount: Number(o.item_count),
-    grandTotal: createMoney(Number(o.grand_total_minor), (o.currency || 'USD') as any),
+    grandTotal: createMoney(Number(o.grand_total_minor), (o.currency || 'USD') as CurrencyCode),
     createdAt: new Date(o.created_at).toISOString(),
   }));
 }
@@ -447,7 +479,7 @@ export async function adminTransitionOrder(
     actorRole: string;
   },
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return transitionOrderLifecycle(
     {
       orderId: params.orderId,
@@ -463,9 +495,9 @@ export async function adminTransitionOrder(
 export async function listAdminAuditLogs(
   filters: { action?: string; outcome?: string; q?: string } = {},
   pool?: pg.Pool
-): Promise<Array<Record<string, any>>> {
+): Promise<Array<Record<string, DbRow>>> {
   const conditions: string[] = ['1=1'];
-  const values: any[] = [];
+  const values: unknown[] = [];
   let idx = 1;
 
   if (filters.action) {
@@ -481,10 +513,9 @@ export async function listAdminAuditLogs(
   if (filters.q) {
     conditions.push(`(actor_name ILIKE $${idx} OR action ILIKE $${idx} OR target_id ILIKE $${idx})`);
     values.push(`%${filters.q}%`);
-    idx++;
   }
 
-  const res = await dbQuery<any>(
+  const res = await dbQuery<DbRow>(
     `SELECT * FROM audit_logs WHERE ${conditions.join(' AND ')} ORDER BY timestamp DESC LIMIT 200;`,
     values,
     pool
@@ -502,8 +533,8 @@ export async function listAdminAuditLogs(
   }));
 }
 
-export async function getPlatformSettings(pool?: pg.Pool): Promise<Record<string, any> | null> {
-  const res = await dbQuery<any>("SELECT * FROM platform_settings WHERE id = 'default' LIMIT 1;", [], pool);
+export async function getPlatformSettings(pool?: pg.Pool): Promise<Record<string, DbRow> | null> {
+  const res = await dbQuery<DbRow>("SELECT * FROM platform_settings WHERE id = 'default' LIMIT 1;", [], pool);
   return res.rows[0] || null;
 }
 
@@ -521,7 +552,7 @@ export async function updatePlatformSettings(
     requireProductModeration: boolean;
   }>,
   pool?: pg.Pool
-): Promise<Record<string, any>> {
+): Promise<Record<string, DbRow>> {
   return await withTransaction(
     async (client) => {
       const curRes = await client.query("SELECT * FROM platform_settings WHERE id = 'default' FOR UPDATE;");
@@ -580,13 +611,18 @@ export async function listAndManageCoupons(
         discountType: string;
         discountValue: number;
         minOrderMinor?: number;
+        maxDiscountMinor?: number;
+        usageLimit?: number;
+        perCustomerLimit?: number;
+        startsAt?: string;
+        expiresAt?: string;
         actorId: string;
         actorName: string;
         actorRole: string;
       }
     | { mode: 'toggle'; couponId: string; actorId: string; actorName: string; actorRole: string },
   pool?: pg.Pool
-): Promise<Record<string, any> | Array<Record<string, any>>> {
+): Promise<Record<string, DbRow> | Array<Record<string, DbRow>>> {
   const targetPool = pool || getDbPool();
   if (params.mode === 'list') {
     const res = await targetPool.query('SELECT * FROM coupons ORDER BY created_at DESC;');
@@ -598,8 +634,10 @@ export async function listAndManageCoupons(
       if (params.mode === 'create') {
         const id = `cpn-${crypto.randomUUID().slice(0, 12)}`;
         const res = await client.query(
-          `INSERT INTO coupons (id, code, description, discount_type, discount_value, min_order_minor, is_active)
-           VALUES ($1, UPPER($2), $3, $4, $5, $6, true)
+          `INSERT INTO coupons (
+             id, code, description, discount_type, discount_value, min_order_minor,
+             max_discount_minor, usage_limit, per_customer_limit, starts_at, expires_at, is_active
+           ) VALUES ($1, UPPER($2), $3, $4, $5, $6, $7, $8, $9, COALESCE($10, NOW()), $11, true)
            RETURNING *;`,
           [
             id,
@@ -608,6 +646,11 @@ export async function listAndManageCoupons(
             params.discountType,
             params.discountValue,
             params.minOrderMinor || 0,
+            params.maxDiscountMinor ?? null,
+            params.usageLimit ?? null,
+            params.perCustomerLimit ?? null,
+            params.startsAt ?? null,
+            params.expiresAt ?? null,
           ]
         );
         await recordAdminAuditLog(client, {
@@ -650,12 +693,16 @@ export async function listAndManagePromotions(
         description: string;
         discountPercentage: number;
         bannerText?: string;
+        targetCategoryId?: string;
+        startsAt?: string;
+        endsAt?: string;
         actorId: string;
         actorName: string;
         actorRole: string;
-      },
+      }
+    | { mode: 'toggle'; promotionId: string; isActive?: boolean; actorId: string; actorName: string; actorRole: string },
   pool?: pg.Pool
-): Promise<Record<string, any> | Array<Record<string, any>>> {
+): Promise<Record<string, DbRow> | Array<Record<string, DbRow>>> {
   const targetPool = pool || getDbPool();
   if (params.mode === 'list') {
     const res = await targetPool.query('SELECT * FROM promotions ORDER BY created_at DESC;');
@@ -664,22 +711,48 @@ export async function listAndManagePromotions(
 
   return await withTransaction(
     async (client) => {
-      const id = `prm-${crypto.randomUUID().slice(0, 12)}`;
-      const res = await client.query(
-        `INSERT INTO promotions (id, name, description, discount_percentage, banner_text, is_active)
-         VALUES ($1, $2, $3, $4, $5, true)
-         RETURNING *;`,
-        [id, params.name, params.description, params.discountPercentage, params.bannerText || null]
-      );
+      let row: Record<string, DbRow>;
+      if (params.mode === 'create') {
+        if (params.targetCategoryId) {
+          const category = await client.query('SELECT 1 FROM categories WHERE id = $1;', [params.targetCategoryId]);
+          if (category.rows.length === 0) throw new ValidationError('Category not found.');
+        }
+        const res = await client.query(
+          `INSERT INTO promotions (
+             id, name, description, discount_percentage, banner_text, target_category_id, starts_at, ends_at, is_active
+           ) VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()), $8, true)
+           RETURNING *;`,
+          [
+            `prm-${crypto.randomUUID().slice(0, 12)}`,
+            params.name,
+            params.description,
+            params.discountPercentage,
+            params.bannerText || null,
+            params.targetCategoryId || null,
+            params.startsAt ?? null,
+            params.endsAt ?? null,
+          ]
+        );
+        row = res.rows[0];
+      } else {
+        const res = await client.query(
+          'UPDATE promotions SET is_active = COALESCE($2, NOT is_active) WHERE id = $1 RETURNING *;',
+          [params.promotionId, params.isActive ?? null]
+        );
+        if (res.rows.length === 0) throw new NotFoundError('Promotion not found.');
+        row = res.rows[0];
+      }
+
       await recordAdminAuditLog(client, {
         actorId: params.actorId,
         actorName: params.actorName,
         actorRole: params.actorRole,
-        action: 'PROMOTION_CREATED',
+        action: params.mode === 'create' ? 'PROMOTION_CREATED' : 'PROMOTION_TOGGLED',
         targetType: 'promotion',
-        targetId: id,
+        targetId: row['id'],
+        metadata: { isActive: row['is_active'] },
       });
-      return res.rows[0];
+      return row;
     },
     undefined,
     targetPool
@@ -699,7 +772,7 @@ export async function listAndReviewRefunds(
         actorRole: string;
       },
   pool?: pg.Pool
-): Promise<Record<string, any> | Array<Record<string, any>>> {
+): Promise<Record<string, DbRow> | Array<Record<string, DbRow>>> {
   const targetPool = pool || getDbPool();
   if (params.mode === 'list') {
     const res = await targetPool.query('SELECT * FROM refund_requests ORDER BY created_at DESC;');
@@ -718,11 +791,15 @@ export async function listAndReviewRefunds(
       const res = await client.query(
         `UPDATE refund_requests
          SET status = $2, admin_note = $3, reviewed_by = $4, updated_at = NOW()
-         WHERE id = $1
+         WHERE id = $1 AND status = 'pending'
          RETURNING *;`,
         [params.refundId, params.status, params.adminNote || null, params.actorId]
       );
-      if (res.rows.length === 0) throw new NotFoundError('Refund request not found.');
+      if (res.rows.length === 0) {
+        const exists = await client.query('SELECT 1 FROM refund_requests WHERE id = $1;', [params.refundId]);
+        if (exists.rows.length > 0) throw new ConflictError('This refund request has already been decided.');
+        throw new NotFoundError('Refund request not found.');
+      }
       await recordAdminAuditLog(client, {
         actorId: params.actorId,
         actorName: params.actorName,
@@ -752,7 +829,7 @@ export async function listAndReviewReturns(
         actorRole: string;
       },
   pool?: pg.Pool
-): Promise<Record<string, any> | Array<Record<string, any>>> {
+): Promise<Record<string, DbRow> | Array<Record<string, DbRow>>> {
   const targetPool = pool || getDbPool();
   if (params.mode === 'list') {
     const res = await targetPool.query('SELECT * FROM return_requests ORDER BY created_at DESC;');
@@ -761,14 +838,44 @@ export async function listAndReviewReturns(
 
   return await withTransaction(
     async (client) => {
+      // Lock the order before the return: refunds are totalled per order.
+      const order = await client.query(
+        'SELECT id FROM orders WHERE id = (SELECT order_id FROM return_requests WHERE id = $1) FOR UPDATE;',
+        [params.returnId]
+      );
+      const current = await client.query<{ status: string; order_id: string; refund_amount_minor: number }>(
+        'SELECT status, order_id, refund_amount_minor FROM return_requests WHERE id = $1 FOR UPDATE;',
+        [params.returnId]
+      );
+      const request = current.rows[0];
+      if (!request || order.rows.length === 0) throw new NotFoundError('Return request not found.');
+
+      const allowed: Record<string, string[]> = { requested: ['approved', 'rejected'], approved: ['completed'] };
+      if (!allowed[request.status]?.includes(params.status)) {
+        throw new ConflictError(`A return cannot move from "${request.status}" to "${params.status}".`);
+      }
+
       const res = await client.query(
         `UPDATE return_requests
-         SET status = $2, admin_note = $3, reviewed_by = $4, updated_at = NOW()
+         SET status = $2, admin_note = COALESCE($3, admin_note), reviewed_by = $4, updated_at = NOW()
          WHERE id = $1
          RETURNING *;`,
         [params.returnId, params.status, params.adminNote || null, params.actorId]
       );
-      if (res.rows.length === 0) throw new NotFoundError('Return request not found.');
+
+      let refundId: string | null = null;
+      if (params.status === 'approved') {
+        // Records money owed; paying it out is the separate refund review.
+        refundId = await createRefundRequestInTx(
+          client,
+          request.order_id,
+          `Approved return ${params.returnId}`,
+          Number(request.refund_amount_minor)
+        );
+      } else if (params.status === 'completed') {
+        await restockReturnInTx(client, params.returnId, request.order_id, params.actorId);
+      }
+
       await recordAdminAuditLog(client, {
         actorId: params.actorId,
         actorName: params.actorName,
@@ -776,9 +883,9 @@ export async function listAndReviewReturns(
         action: 'RETURN_REVIEWED',
         targetType: 'return',
         targetId: params.returnId,
-        metadata: { status: params.status },
+        metadata: { status: params.status, refundId },
       });
-      return res.rows[0];
+      return { ...res.rows[0], refund_request_id: refundId };
     },
     undefined,
     targetPool
@@ -797,7 +904,7 @@ export async function listAndModerateReviews(
         actorRole: string;
       },
   pool?: pg.Pool
-): Promise<Record<string, any> | Array<Record<string, any>>> {
+): Promise<Record<string, DbRow> | Array<Record<string, DbRow>>> {
   const targetPool = pool || getDbPool();
   if (params.mode === 'list') {
     const res = await targetPool.query('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 100;');

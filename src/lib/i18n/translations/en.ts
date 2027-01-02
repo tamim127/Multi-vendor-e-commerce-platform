@@ -17,7 +17,7 @@ export const enTranslations: TranslationsContract = {
   'common.dark': 'Dark',
   'common.system': 'System',
 
-  'header.searchPlaceholder': 'Search millions of products, verified merchants, and brands...',
+  'header.searchPlaceholder': 'Search products, brands and stores...',
   'header.allCategories': 'All Categories',
   'header.signIn': 'Sign In',
   'header.accountAndLists': 'Account & Lists',
@@ -29,19 +29,18 @@ export const enTranslations: TranslationsContract = {
   'header.brands': 'Top Brands',
   'header.stores': 'Verified Stores',
 
-  'announcement.defaultMessage':
-    'Complimentary global express shipping on all enterprise merchant orders over $150.',
-  'announcement.offerBadge': 'Limited Offer',
-  'announcement.actionText': 'Explore Perks',
+  'announcement.defaultMessage': 'Returns are accepted within 30 days of delivery.',
+  'announcement.offerBadge': 'Good to know',
+  'announcement.actionText': 'Returns policy',
 
-  'footer.logistics': 'Cross-Border Delivery',
-  'footer.logisticsDesc': 'Multi-region fulfillment network and automated tracking framework.',
+  'footer.logistics': 'Split Shipments',
+  'footer.logisticsDesc': 'Each store package is tracked separately.',
   'footer.escrow': 'Payment Security',
-  'footer.escrowDesc': 'Standard encryption and secure customer checkout protocols.',
+  'footer.escrowDesc': 'Test mode only. No money is charged.',
   'footer.returns': 'Return Policies',
   'footer.returnsDesc': 'Transparent 30-day merchant return guidelines and tracking.',
-  'footer.support': 'Platform Support',
-  'footer.supportDesc': '24/7 technical assistance and merchant dispute coordination.',
+  'footer.support': 'Help Centre',
+  'footer.supportDesc': 'Answers, order tracking and a contact form.',
   'footer.newsletterTitle': 'Trade Insights & Exclusive Drops',
   'footer.newsletterPlaceholder': 'Enter corporate email...',
   'footer.newsletterJoin': 'Join',
@@ -132,8 +131,8 @@ export const enTranslations: TranslationsContract = {
   'pdp.selectedOfferLabel': 'Selected Seller Offer',
   'pdp.sellerDisclaimer':
     'Merchant profiles, ratings, and tags are demonstration fixture data and do not represent actual commercial verification, escrow, or official platform certification.',
-  'pdp.verifiedDemo': 'Verified Profile (Demo)',
-  'pdp.officialStoreDemo': 'Official Store (Demo)',
+  'pdp.verifiedDemo': 'Verified seller',
+  'pdp.officialStoreDemo': 'Official store',
   'pdp.authorizedDealerDemo': 'Authorized Dealer (Demo)',
   'pdp.topRatedDemo': 'Top Rated (Demo)',
   'pdp.fastShipperDemo': 'Fast Shipper (Demo)',
@@ -224,12 +223,10 @@ export const enTranslations: TranslationsContract = {
   'checkout.placeOrder': 'Place Order',
   'checkout.submitting': 'Processing Order...',
   'checkout.orderSuccessTitle': 'Order Placed Successfully!',
-  'checkout.orderSuccessDesc':
-    'Thank you for your order. This demonstration transaction has been recorded.',
+  'checkout.orderSuccessDesc': 'Thank you. Your order has been recorded.',
   'checkout.orderId': 'Order Reference',
   'checkout.orderDate': 'Order Date',
-  'checkout.demoNotice':
-    'Demonstration mode: No financial transaction has been processed. Order details are simulated.',
+  'checkout.demoNotice': 'Payments run in test mode. No money is charged.',
   'checkout.backToHome': 'Return to Store',
   'checkout.cartEmpty': 'Your cart is empty. Please add items before checking out.',
   'checkout.splitOrderNotice':

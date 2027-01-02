@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSellerAccess } from '@/server/auth/auth-middleware';
 import { adjustSellerInventory } from '@/server/seller/seller-service';
@@ -15,7 +15,9 @@ const AdjustStockSchema = z.object({
 export async function PATCH(request: Request): Promise<NextResponse> {
   try {
     const requestedSellerId = new URL(request.url).searchParams.get('sellerId');
-    const { auth, membership } = await requireSellerAccess(request, requestedSellerId);
+    const { auth, membership } = await requireSellerAccess(request, requestedSellerId, {
+      requireApproved: true,
+    });
     const body = await readJsonBody(request, 16384);
     const parsed = AdjustStockSchema.safeParse(body);
 

@@ -57,6 +57,7 @@ export class OpenAICompatibleProvider extends BaseAIProvider {
     try {
       const response = await fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.apiKey}`,
@@ -70,8 +71,8 @@ export class OpenAICompatibleProvider extends BaseAIProvider {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`OpenAI HTTP ${response.status}: ${errorText}`);
+        // The upstream body can echo prompts or account details, so it is not propagated
+        throw new Error(`OpenAI HTTP ${response.status}`);
       }
 
       const json = await response.json();

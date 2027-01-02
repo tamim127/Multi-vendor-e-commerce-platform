@@ -1,5 +1,6 @@
 'use client';
 
+import type { DbRow } from '@/server/db/client';
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import type { SellerProfile, SellerStatus } from '@/domains/seller/types/seller';
 import type {
@@ -20,7 +21,8 @@ import {
 } from '@/domains/seller/fixtures/seller.fixture';
 import { DEMO_SELLER_PACKAGES } from '@/domains/seller/fixtures/seller-orders.fixture';
 import { DEMO_SELLER_METRICS } from '@/domains/seller/fixtures/analytics.fixture';
-import { MOCK_PRODUCTS, MOCK_SELLER_OFFERS } from '@/domains/catalog/fixtures';
+import { CORE_PRODUCTS as MOCK_PRODUCTS } from '@/domains/catalog/fixtures/products.core.fixture';
+import { CORE_OFFERS as MOCK_SELLER_OFFERS } from '@/domains/catalog/fixtures/seller-offers.core.fixture';
 import { buildSellerInventoryFromOffers, calculateStockAlertLevel } from '@/domains/seller/utils/inventory';
 import { createMoney } from '@/domains/catalog/utils/money';
 import { useAuth } from '@/features/auth/context/auth-context';
@@ -115,7 +117,7 @@ export function SellerProvider({ children }: { children: React.ReactNode }): Rea
   const refreshSellerData = useCallback(async () => {
     if (isTestEnv || authLoading) return;
 
-    if (!isAuthenticated || (customer?.role !== 'seller' && customer?.role !== 'admin')) {
+    if (!isAuthenticated || (customer?.role !== 'seller')) {
       setIsPermissionDenied(true);
       setSellerProfile(EMPTY_SELLER_PROFILE);
       setIsLoading(false);
@@ -179,7 +181,7 @@ export function SellerProvider({ children }: { children: React.ReactNode }): Rea
       }
 
       if (prodJson?.success && Array.isArray(prodJson.data)) {
-        const loadedInv: InventoryItem[] = prodJson.data.map((row: any) => ({
+        const loadedInv: InventoryItem[] = prodJson.data.map((row: DbRow) => ({
           sku: row.sku,
           offerId: row.offerId,
           productId: row.productId,
@@ -191,7 +193,7 @@ export function SellerProvider({ children }: { children: React.ReactNode }): Rea
         }));
         setInventory(loadedInv);
 
-        const loadedOffers: SellerOffer[] = prodJson.data.map((row: any) => ({
+        const loadedOffers: SellerOffer[] = prodJson.data.map((row: DbRow) => ({
           offerId: row.offerId,
           productId: row.productId,
           sellerId: row.sellerId || sellerProfile.id,
@@ -228,7 +230,7 @@ export function SellerProvider({ children }: { children: React.ReactNode }): Rea
           pendingOrdersCount: a.pendingFulfillment ?? 0,
           lowStockItemsCount: a.lowStockCount ?? 0,
           dailyTrends: Array.isArray(a.dailyTrends)
-            ? a.dailyTrends.map((d: any) => ({
+            ? a.dailyTrends.map((d: DbRow) => ({
                 date: d.date,
                 revenue: createMoney(d.revenueMinor || 0, 'USD'),
                 orderCount: d.ordersCount || 0,
@@ -358,7 +360,7 @@ export function SellerProvider({ children }: { children: React.ReactNode }): Rea
   const adjustInventory = useCallback(
     async (input: InventoryAdjustmentInput): Promise<InventoryItem> => {
       const target = inventory.find((i) => i.sku === input.sku);
-      if (!target || !(target as any).offerId) {
+      if (!target || !(target as DbRow).offerId) {
         throw new Error(`Offer identifier not found for SKU ${input.sku}`);
       }
       const delta = input.newQuantity - target.quantityAvailable;
@@ -367,7 +369,7 @@ export function SellerProvider({ children }: { children: React.ReactNode }): Rea
         credentials: 'include',
         headers: buildApiHeaders(),
         body: JSON.stringify({
-          offerId: (target as any).offerId,
+          offerId: (target as DbRow).offerId,
           delta,
           reason: input.reason || 'Seller Portal adjustment',
         }),

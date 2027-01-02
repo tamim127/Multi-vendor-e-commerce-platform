@@ -24,6 +24,9 @@ export interface CustomerOrder {
   itemsSubtotal: Money;
   shippingTotal: Money;
   grandTotal: Money;
+  discountTotal?: Money;
+  taxTotal?: Money;
+  couponCode?: string;
   itemCount: number;
   status: CustomerOrderStatus;
   createdAt: string;

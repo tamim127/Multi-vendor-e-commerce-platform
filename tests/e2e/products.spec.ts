@@ -5,7 +5,7 @@ test.describe('Catalog Discovery / Products PLP Page', () => {
     await page.goto('/products');
 
     // Page title and header
-    await expect(page).toHaveTitle(/Products \| Marketplace/i);
+    await expect(page).toHaveTitle(/Products \| Aureon/i);
     const mainHeading = page.getByRole('heading', { level: 1, name: /Marketplace Products/i });
     await expect(mainHeading).toBeVisible();
 
@@ -83,7 +83,7 @@ test.describe('Catalog Discovery / Products PLP Page', () => {
 
     await page.goto('/products');
 
-    const searchInput = page.getByPlaceholder(/Search millions of products/i);
+    const searchInput = page.getByPlaceholder(/Search products, brands/i);
     await expect(searchInput).toBeVisible();
 
     await searchInput.fill('macbook');
@@ -173,7 +173,7 @@ test.describe('Catalog Discovery / Products PLP Page', () => {
     await expect(page).toHaveURL(/\/products$/);
 
     // Search for macbook
-    const searchInput = page.getByPlaceholder(/Search millions of products/i);
+    const searchInput = page.getByPlaceholder(/Search products, brands/i);
     await searchInput.fill('macbook');
     await searchInput.press('Enter');
     await expect(page).toHaveURL(/q=macbook/, { timeout: 10000 });

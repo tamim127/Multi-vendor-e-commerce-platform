@@ -35,7 +35,7 @@ export const CatalogQueryParamsSchema: z.ZodType<CatalogQueryParams> = z.object(
   badgeTypes: z.array(ProductBadgeTypeSchema).optional(),
   conditions: z.array(SellerOfferConditionSchema).optional(),
   isFreeShipping: z.boolean().optional(),
-  attributeFilters: z.record(z.array(z.string())).optional(),
+  attributeFilters: z.record(z.string(), z.array(z.string())).optional(),
   page: z.number().int().positive().optional(),
   limit: z.number().int().positive().optional(),
   cursor: z.string().optional(),

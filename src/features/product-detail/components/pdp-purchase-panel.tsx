@@ -9,7 +9,7 @@
 'use client';
 
 import * as React from 'react';
-import { ShoppingCart, Zap, CheckCircle2, X } from 'lucide-react';
+import { ShoppingCart, Zap } from 'lucide-react';
 import { formatMoneyMinor, multiplyMoney } from '@/domains/catalog/utils/money';
 import type { SellerOffer } from '@/domains/catalog/types/seller-offer';
 import type { Product } from '@/domains/catalog/types/product';
@@ -29,6 +29,8 @@ export interface PdpPurchasePanelProps {
   canPurchase: boolean;
   onSetQuantity: (qty: number) => void;
   onPurchaseIntent?: (payload: PdpPurchaseIntentPayload) => void;
+  /** Called after the item is added, to go straight to checkout. */
+  onBuyNow?: () => void;
 }
 
 export function PdpPurchasePanel({
@@ -41,16 +43,12 @@ export function PdpPurchasePanel({
   canPurchase,
   onSetQuantity,
   onPurchaseIntent,
+  onBuyNow,
 }: PdpPurchasePanelProps): React.JSX.Element {
   const { t, locale } = useI18n();
   const formatLocale = locale === 'en' ? 'en-US' : locale;
 
-  const [isModalOpen, setIsModalOpen] = React.useState<boolean>(false);
-  const [capturedPayload, setCapturedPayload] = React.useState<PdpPurchaseIntentPayload | null>(
-    null
-  );
-
-  const handleAction = (): void => {
+    const handleAction = (): void => {
     if (!canPurchase || !selectedOffer) return;
 
     const payload: PdpPurchaseIntentPayload = {
@@ -63,15 +61,13 @@ export function PdpPurchasePanel({
       timestamp: new Date().toISOString(),
     };
 
-    setCapturedPayload(payload);
-    setIsModalOpen(true);
     onPurchaseIntent?.(payload);
   };
 
   const sellerName = selectedOffer?.seller.name ?? '–';
   const fulfillmentName =
     selectedOffer?.fulfillmentType === 'marketplace_fulfilled'
-      ? 'Marketplace Global Logistics'
+      ? 'Marketplace fulfilment'
       : sellerName;
 
   const totalPrice = selectedOffer ? multiplyMoney(selectedOffer.price, quantity) : null;
@@ -150,7 +146,10 @@ export function PdpPurchasePanel({
             variant="secondary"
             size="lg"
             disabled={!canPurchase}
-            onClick={handleAction}
+            onClick={() => {
+              handleAction();
+              onBuyNow?.();
+            }}
             className="w-full font-bold cursor-pointer"
           >
             <Zap className="size-4" />
@@ -158,82 +157,6 @@ export function PdpPurchasePanel({
           </Button>
         </div>
       </div>
-
-      {/* Accessible Phase 3 Integration Intent Modal */}
-      {isModalOpen && capturedPayload && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="intent-modal-title"
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
-        >
-          <div className="relative w-full max-w-md rounded-2xl border border-border-default bg-surface p-6 shadow-xl">
-            {/* Close Button */}
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(false)}
-              aria-label="Close dialog"
-              className="absolute top-4 right-4 rounded-full p-1.5 text-fg-subtle hover:bg-surface-muted hover:text-fg-primary transition-colors cursor-pointer"
-            >
-              <X className="size-5" />
-            </button>
-
-            {/* Modal Content */}
-            <div className="flex flex-col gap-4 text-start">
-              <div className="flex items-center gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-success/10 text-success">
-                  <CheckCircle2 className="size-6" />
-                </div>
-                <h3 id="intent-modal-title" className="text-lg font-bold text-fg-primary">
-                  {t('pdp.intentModalTitle')}
-                </h3>
-              </div>
-
-              <p className="text-sm text-fg-muted leading-relaxed">{t('pdp.intentModalDesc')}</p>
-
-              {/* Payload Breakdown */}
-              <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3.5 text-xs flex flex-col gap-1.5 font-mono">
-                <div className="flex justify-between">
-                  <span className="text-fg-muted">Product:</span>
-                  <span className="font-semibold text-fg-primary truncate max-w-48">
-                    {product.slug}
-                  </span>
-                </div>
-                {capturedPayload.variantId && (
-                  <div className="flex justify-between">
-                    <span className="text-fg-muted">Variant:</span>
-                    <span className="text-fg-primary">{capturedPayload.variantId}</span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span className="text-fg-muted">Merchant:</span>
-                  <span className="text-fg-primary">{sellerName}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-fg-muted">Quantity:</span>
-                  <span className="text-fg-primary font-bold">{capturedPayload.quantity}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-fg-muted">Unit Price:</span>
-                  <span className="text-fg-primary">
-                    {formatMoneyMinor(capturedPayload.price, { locale: formatLocale })}
-                  </span>
-                </div>
-              </div>
-
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                onClick={() => setIsModalOpen(false)}
-                className="w-full font-semibold cursor-pointer"
-              >
-                {t('pdp.intentModalClose')}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

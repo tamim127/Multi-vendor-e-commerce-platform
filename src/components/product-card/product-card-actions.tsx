@@ -41,11 +41,11 @@ export function ProductCardWishlistButton({
       type="button"
       onClick={handleToggle}
       className={cn(
-        'group/wishlist flex items-center justify-center rounded-full bg-white/95 backdrop-blur-md shadow-[0_2px_10px_rgba(0,0,0,0.06)] border border-slate-100',
+        'group/wishlist flex items-center justify-center rounded-full bg-surface/95 backdrop-blur-md shadow-sm border border-border-subtle',
         'min-h-[44px] min-w-[44px] transition-all duration-200 cursor-pointer',
-        'hover:bg-white hover:scale-110 active:scale-95 hover:shadow-[0_4px_14px_rgba(0,0,0,0.12)]',
+        'hover:bg-surface hover:scale-110 active:scale-90 hover:shadow-md',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-        isWishlisted ? 'text-rose-500' : 'text-slate-400 hover:text-rose-500',
+        isWishlisted ? 'text-rose-500' : 'text-fg-muted hover:text-rose-500',
         className
       )}
       aria-label={label}
@@ -88,8 +88,8 @@ export function ProductCardQuickActionButton({
       onClick={handleClick}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 rounded-full py-2 px-3.5 text-xs font-bold transition-all duration-200 cursor-pointer',
-        'bg-slate-100/90 text-slate-800 hover:bg-primary hover:text-white shadow-xs active:scale-95',
-        'border border-slate-200/60 hover:border-primary',
+        'bg-surface-muted text-fg-primary hover:bg-accent hover:text-accent-foreground shadow-xs active:scale-95',
+        'border border-border-subtle hover:border-accent',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
         className
       )}

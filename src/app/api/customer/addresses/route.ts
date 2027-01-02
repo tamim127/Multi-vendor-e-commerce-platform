@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuth } from '@/server/auth/auth-middleware';
 import { createCustomerAddress, getCustomerAddresses } from '@/server/customer/customer-service';
@@ -8,14 +8,14 @@ export const dynamic = 'force-dynamic';
 
 const AddressPayloadSchema = z.object({
   label: z.enum(['home', 'work', 'other']).default('home'),
-  fullName: z.string().min(2),
-  streetAddress: z.string().min(5),
-  streetAddress2: z.string().optional(),
-  city: z.string().min(2),
-  stateOrProvince: z.string().min(2),
-  postalCode: z.string().min(3),
+  fullName: z.string().min(2).max(255),
+  streetAddress: z.string().min(5).max(500),
+  streetAddress2: z.string().max(500).optional(),
+  city: z.string().min(2).max(128),
+  stateOrProvince: z.string().min(2).max(128),
+  postalCode: z.string().min(3).max(32),
   countryCode: z.string().min(2).max(8),
-  phoneNumber: z.string().min(6),
+  phoneNumber: z.string().min(6).max(64),
   isDefaultShipping: z.boolean().default(false),
   isDefaultBilling: z.boolean().default(false),
 });

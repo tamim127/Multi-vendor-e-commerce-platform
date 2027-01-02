@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/server/auth/auth-middleware';
 import { getAdminRealMetrics } from '@/server/admin/admin-service';
 import { apiSuccess, handleApiError } from '@/server/security/http';

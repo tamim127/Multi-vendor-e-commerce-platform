@@ -30,6 +30,14 @@ const SENSITIVE_KEYS = new Set([
   'cvv',
   'cardnumber',
   'creditcard',
+  'newpassword',
+  'currentpassword',
+  'confirmpassword',
+  'confirmnewpassword',
+  'password_hash',
+  'passwordhash',
+  'sessiontoken',
+  'csrftoken',
 ]);
 
 export function redactSensitiveData(data: unknown): unknown {

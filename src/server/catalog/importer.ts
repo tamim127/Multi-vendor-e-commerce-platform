@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import { z } from 'zod';
 import type pg from 'pg';
 import { getDbPool, withTransaction } from '@/server/db/client';
@@ -87,9 +88,9 @@ async function syncPrerequisites(client: pg.PoolClient): Promise<{
         targetId,
         b.name,
         b.slug,
-        b.logo?.url || (b as any).logoUrl || null,
+        b.logo?.url || (b as DbRow).logoUrl || null,
         Boolean(b.isFeatured || (b.status as string) === 'featured'),
-        (b as any).countryOfOrigin || 'US',
+        (b as DbRow).countryOfOrigin || 'US',
       ]
     );
     existingBrandBySlug.set(b.slug, targetId);
@@ -119,7 +120,7 @@ async function syncPrerequisites(client: pg.PoolClient): Promise<{
         c.name.en,
         c.level,
         c.icon || null,
-        c.image?.url || (c as any).bannerUrl || null,
+        c.image?.url || (c as DbRow).bannerUrl || null,
         Boolean(c.isActive),
       ]
     );
@@ -153,15 +154,15 @@ async function syncPrerequisites(client: pg.PoolClient): Promise<{
          updated_at = NOW();`,
       [
         targetId,
-        s.name || (s as any).displayName || (s as any).legalBusinessName || s.id,
+        s.name || (s as DbRow).displayName || (s as DbRow).legalBusinessName || s.id,
         slug,
-        (s as any).businessEmail || `${slug}@aureon.market`,
-        (s as any).tier || 'standard',
-        (s as any).status === 'verified' ? 'approved' : ((s as any).status || 'approved'),
+        (s as DbRow).businessEmail || `${slug}@aureon.market`,
+        (s as DbRow).tier || 'standard',
+        (s as DbRow).status === 'verified' ? 'approved' : ((s as DbRow).status || 'approved'),
         Boolean(s.isVerified),
-        s.rating?.average || (s as any).metrics?.ratingAverage || 4.5,
-        s.rating?.count || (s as any).metrics?.ratingCount || 10,
-        s.rating?.positiveFeedbackPercent || (s as any).metrics?.positiveFeedbackRate || 98.0,
+        s.rating?.average || (s as DbRow).metrics?.ratingAverage || 4.5,
+        s.rating?.count || (s as DbRow).metrics?.ratingCount || 10,
+        s.rating?.positiveFeedbackPercent || (s as DbRow).metrics?.positiveFeedbackRate || 98.0,
       ]
     );
     existingSellerBySlug.set(slug, targetId);
@@ -223,7 +224,7 @@ export async function importCatalog(options?: {
     }
     seenProductIds.add(product.id);
 
-    const sku = (product as any).sku || `SKU-${product.id}`;
+    const sku = (product as DbRow).sku || `SKU-${product.id}`;
     if (seenProductSkus.has(sku)) {
       report.duplicatesDetected.push(`Duplicate SKU: ${sku}`);
       continue;
@@ -238,7 +239,7 @@ export async function importCatalog(options?: {
   const seenOfferIds = new Set<string>();
 
   for (const offer of offers) {
-    const offerId = (offer as any).id || (offer as any).offerId;
+    const offerId = (offer as DbRow).id || (offer as DbRow).offerId;
     const parseResult = OfferImportSchema.safeParse(offer);
     if (!parseResult.success || !offerId) {
       report.validationErrors.push({
@@ -263,6 +264,9 @@ export async function importCatalog(options?: {
   // 3. Database import in transaction
   await withTransaction(
     async (client) => {
+      // Concurrent imports would race each other on the shared brand/category slugs
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('catalog-import'));");
+
       // Synchronize prerequisites
       const syncResult = await syncPrerequisites(client);
       report.brandsSynchronized = syncResult.brandsCount;
@@ -304,19 +308,19 @@ export async function importCatalog(options?: {
             );
           }
 
-          const sku = (p as any).sku || `SKU-${p.id}`;
+          const sku = (p as DbRow).sku || `SKU-${p.id}`;
           const targetProductId =
             existingProdBySlug.get(p.slug) || existingProdBySku.get(sku) || p.id;
           productIdMap.set(p.id, targetProductId);
           existingProdBySlug.set(p.slug, targetProductId);
           existingProdBySku.set(sku, targetProductId);
           const primaryUrl =
-            (p as any).primaryMedia?.url ||
+            (p as DbRow).primaryMedia?.url ||
             p.media?.[0]?.url ||
             'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=1000&q=80';
           const gallery =
-            (p as any).mediaGallery?.map((m: any) => m.url) ||
-            p.media?.map((m: any) => m.url) ||
+            (p as DbRow).mediaGallery?.map((m: DbRow) => m.url) ||
+            p.media?.map((m: DbRow) => m.url) ||
             [];
           const specsJson = JSON.stringify(p.attributes || {});
           const tagsArray = p.tags || [];
@@ -394,16 +398,16 @@ export async function importCatalog(options?: {
       for (let i = 0; i < validOffers.length; i += chunkSize) {
         const chunk = validOffers.slice(i, i + chunkSize);
         for (const o of chunk) {
-          const offerId = (o as any).id || (o as any).offerId;
-          const offerSku = (o as any).sellerSku || (o as any).variantId || `SKU-${offerId}`;
+          const offerId = (o as DbRow).id || (o as DbRow).offerId;
+          const offerSku = (o as DbRow).sellerSku || (o as DbRow).variantId || `SKU-${offerId}`;
           const isWinner = o.isBuyBoxWinner ?? false;
           const condition = o.condition || 'new';
-          const stock = (o as any).inventory?.available ?? o.inventory?.quantityAvailable ?? 10;
-          const fulfillmentMethod = (o as any).fulfillment?.method || (o as any).fulfillmentType || 'marketplace_fulfilled';
-          const minDays = (o as any).shipping?.estimatedDaysMin || (o as any).shippingEstimate?.minDays || 3;
-          const maxDays = (o as any).shipping?.estimatedDaysMax || (o as any).shippingEstimate?.maxDays || 5;
-          const freeShip = (o as any).shipping?.freeShipping ?? (o as any).shippingEstimate?.isFreeShipping ?? true;
-          const shipCost = (o as any).shipping?.shippingFeeMinor ?? (o as any).shippingEstimate?.shippingCost?.amountMinor ?? 0;
+          const stock = (o as DbRow).inventory?.available ?? o.inventory?.quantityAvailable ?? 10;
+          const fulfillmentMethod = (o as DbRow).fulfillment?.method || (o as DbRow).fulfillmentType || 'marketplace_fulfilled';
+          const minDays = (o as DbRow).shipping?.estimatedDaysMin || (o as DbRow).shippingEstimate?.minDays || 3;
+          const maxDays = (o as DbRow).shipping?.estimatedDaysMax || (o as DbRow).shippingEstimate?.maxDays || 5;
+          const freeShip = (o as DbRow).shipping?.freeShipping ?? (o as DbRow).shippingEstimate?.isFreeShipping ?? true;
+          const shipCost = (o as DbRow).shipping?.shippingFeeMinor ?? (o as DbRow).shippingEstimate?.shippingCost?.amountMinor ?? 0;
 
           const resolvedProductId = productIdMap.get(o.productId) || o.productId;
           const resolvedSellerId = syncResult.sellerIdMap.get(o.sellerId) || o.sellerId;

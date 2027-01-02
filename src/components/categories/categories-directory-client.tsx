@@ -2,53 +2,45 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
-import { MEGA_NAV_CATEGORIES } from '@/components/layout/header/mega-nav-bar';
+import { ArrowRight, Laptop, Shirt, Home, Sparkles } from 'lucide-react';
+import { Stagger } from '@/components/motion/reveal';
+import { defaultMegaMenuCategories } from '@/config/navigation';
+
+const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  laptop: Laptop,
+  shirt: Shirt,
+  home: Home,
+  sparkles: Sparkles,
+};
 
 export function CategoriesDirectoryClient(): React.JSX.Element {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-      {MEGA_NAV_CATEGORIES.map((cat) => {
-        const Icon = cat.icon;
-
+    <Stagger className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+      {defaultMegaMenuCategories.map((category) => {
+        const Icon = ICONS[category.icon ?? ''] ?? Sparkles;
         return (
           <div
-            key={cat.id}
-            className="rounded-3xl border border-slate-200 dark:border-[#27272A] bg-gradient-to-b from-[#121216] to-[#0D0D10] p-6 shadow-xl flex flex-col justify-between hover:border-amber-400/40 transition-all group"
+            key={category.id}
+            className="surface-card group flex flex-col justify-between p-6 transition-all duration-300 hover:-translate-y-1 hover:border-accent/60"
           >
             <div>
-              <div className="flex items-center justify-between border-b border-[#1E1E24] pb-4 mb-5">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-400/10 text-amber-400 border border-amber-400/20 group-hover:scale-105 transition-transform">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-slate-900 dark:text-white group-hover:text-amber-400 transition-colors">
-                      {cat.label}
-                    </h2>
-                    <span className="text-[11px] text-slate-500 dark:text-[#71717A]">Department</span>
-                  </div>
-                </div>
-
-                {cat.badge && (
-                  <span className="rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30 px-2.5 py-0.5 text-[10px] font-bold uppercase">
-                    {cat.badge}
-                  </span>
-                )}
+              <div className="mb-5 flex items-center gap-3 border-b border-border-subtle pb-4">
+                <span className="flex size-11 items-center justify-center rounded-2xl bg-accent/15 text-primary transition-transform group-hover:scale-110">
+                  <Icon className="size-5" />
+                </span>
+                <h2 className="text-lg font-bold text-fg-primary">{category.label}</h2>
               </div>
 
               <div className="space-y-4">
-                {cat.columns?.map((col, idx) => (
-                  <div key={idx} className="space-y-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#A1A1AA]">
-                      {col.title}
-                    </h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      {col.items.map((item, itemIdx) => (
+                {category.columns.map((column) => (
+                  <div key={column.id} className="space-y-2">
+                    <h3 className="text-overline text-fg-muted">{column.title}</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {column.items.map((item) => (
                         <Link
-                          key={itemIdx}
+                          key={item.id}
                           href={item.href}
-                          className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-[#18181B] hover:bg-amber-400/15 text-slate-600 dark:text-[#9CA3AF] hover:text-amber-300 border border-slate-200 dark:border-[#27272A] hover:border-amber-400/30 px-2.5 py-1 text-xs transition-colors"
+                          className="rounded-full border border-border-subtle bg-surface-muted px-3 py-1.5 text-xs text-fg-secondary transition-colors hover:border-accent hover:bg-accent/15 hover:text-fg-primary"
                         >
                           {item.label}
                         </Link>
@@ -59,18 +51,16 @@ export function CategoriesDirectoryClient(): React.JSX.Element {
               </div>
             </div>
 
-            <div className="mt-8 pt-4 border-t border-[#1E1E24] flex items-center justify-between">
-              <Link
-                href={cat.href}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors"
-              >
-                <span>Explore All {cat.label}</span>
-                <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
-              </Link>
-            </div>
+            <Link
+              href={category.href}
+              className="mt-8 inline-flex items-center gap-1.5 border-t border-border-subtle pt-4 text-xs font-bold text-primary"
+            >
+              Explore all {category.label}
+              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1 rtl-mirror" />
+            </Link>
           </div>
         );
       })}
-    </div>
+    </Stagger>
   );
 }

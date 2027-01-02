@@ -1,21 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminPromotionsView } from '@/features/admin';
+import { AdminLayout, AdminPromotionsView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Marketing Promotions | Admin Platform',
-  description: 'Manage store-wide promotional events, sale banners, and merchandising campaigns.',
+  title: 'Promotions | Aureon Admin',
+  description: 'Automatic discounts.',
 };
 
-export default function AdminPromotionsPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="promotions:read">
-      <AdminLayout
-        title="Campaigns & Promotional Events"
-        subtitle="Configure marketing banners, seasonal discount events, and merchandising campaigns."
-      >
-        <AdminPromotionsView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Promotions" subtitle="Automatic discounts.">
+      <AdminPromotionsView />
+    </AdminLayout>
   );
 }

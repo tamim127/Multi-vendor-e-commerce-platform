@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import type pg from 'pg';
 import {
   CSRF_COOKIE_NAME,
@@ -34,7 +34,11 @@ export function getCookieValue(request: Request, cookieName: string): string | n
     if (idx === -1) continue;
     const key = pair.slice(0, idx).trim();
     if (key === cookieName) {
-      return decodeURIComponent(pair.slice(idx + 1).trim());
+      try {
+        return decodeURIComponent(pair.slice(idx + 1).trim());
+      } catch {
+        return null; // Malformed escape: treat as no cookie rather than a 500
+      }
     }
   }
   return null;
@@ -73,13 +77,16 @@ export function attachAuthCookies(
   maxAgeSeconds: number,
   request?: Request
 ): void {
+  const httpsApp =
+    process.env.NODE_ENV === 'production' &&
+    (process.env['NEXT_PUBLIC_APP_URL']?.startsWith('https://') ?? false);
   const isSecure =
     process.env['FORCE_SECURE_COOKIES'] === 'true' ||
+    httpsApp ||
     (request
       ? request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() === 'https' ||
         request.url.startsWith('https://')
-      : process.env.NODE_ENV === 'production' &&
-        (process.env['NEXT_PUBLIC_APP_URL']?.startsWith('https://') ?? false));
+      : false);
 
   response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,
@@ -161,7 +168,7 @@ export async function requireAuth(
 export async function requireSellerAccess(
   request: Request,
   requestedSellerId?: string | null,
-  options?: { pool?: pg.Pool; skipCsrf?: boolean }
+  options?: { pool?: pg.Pool; skipCsrf?: boolean; requireApproved?: boolean }
 ): Promise<{ auth: AuthRequestContext; membership: SellerMembership }> {
   const auth = await requireAuth(request, options);
 
@@ -180,6 +187,10 @@ export async function requireSellerAccess(
 
   if (targetMembership.sellerStatus === 'suspended' || targetMembership.sellerStatus === 'rejected') {
     throw new ForbiddenError(`Merchant store status (${targetMembership.sellerStatus}) prohibits this operation.`);
+  }
+
+  if (options?.requireApproved && targetMembership.sellerStatus !== 'approved') {
+    throw new ForbiddenError('Your store must be approved before it can sell.');
   }
 
   return { auth, membership: targetMembership };

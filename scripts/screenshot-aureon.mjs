@@ -6,7 +6,7 @@ function checkServerReady(port = 3000, timeout = 30000) {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const tryConnect = () => {
-      const req = http.get(`http://localhost:${port}`, (res) => {
+      const req = http.get(`http://localhost:${port}`, () => {
         resolve(true);
       });
       req.on('error', () => {

@@ -1,22 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminNotificationsView } from '@/features/admin';
+import { AdminLayout, AdminNotificationsView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Admin Alerts | Admin Platform',
-  description:
-    'Operational alert inbox for merchant onboarding, refund requests, and flagged items.',
+  title: 'Notifications | Aureon Admin',
+  description: 'Events that need attention.',
 };
 
-export default function AdminNotificationsPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="analytics:read">
-      <AdminLayout
-        title="Administrative Alert Inbox"
-        subtitle="Real-time operational alerts from customer and merchant activity."
-      >
-        <AdminNotificationsView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Notifications" subtitle="Events that need attention.">
+      <AdminNotificationsView />
+    </AdminLayout>
   );
 }

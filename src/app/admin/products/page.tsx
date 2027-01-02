@@ -1,21 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminProductsView } from '@/features/admin';
+import { AdminLayout, AdminProductsView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Catalog Moderation | Admin Platform',
-  description: 'Moderate product listings, brand catalogs, and canonical representations.',
+  title: 'Products | Aureon Admin',
+  description: 'Moderate the catalog.',
 };
 
-export default function AdminProductsPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="catalog:read">
-      <AdminLayout
-        title="Catalog Moderation & Inventory"
-        subtitle="Review marketplace product listings, verify category assignments, and moderate active inventory."
-      >
-        <AdminProductsView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Products" subtitle="Moderate the catalog.">
+      <AdminProductsView />
+    </AdminLayout>
   );
 }

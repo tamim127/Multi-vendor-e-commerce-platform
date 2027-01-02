@@ -39,7 +39,9 @@ export async function PATCH(request: Request): Promise<NextResponse> {
   let idemRecordId: string | null = null;
   try {
     const requestedSellerId = new URL(request.url).searchParams.get('sellerId');
-    const { auth, membership } = await requireSellerAccess(request, requestedSellerId);
+    const { auth, membership } = await requireSellerAccess(request, requestedSellerId, {
+      requireApproved: true,
+    });
     const body = await readJsonBody(request, 16384);
     const parsed = UpdateFulfillmentSchema.safeParse(body);
 

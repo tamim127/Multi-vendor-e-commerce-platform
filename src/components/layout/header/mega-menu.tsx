@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { LayoutGrid, ChevronDown, ArrowRight, Laptop, Shirt, Home, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { MegaMenuCategory } from '@/types/navigation';
@@ -20,136 +21,126 @@ export interface MegaMenuProps {
 }
 
 /**
- * Enterprise Mega Menu Foundation.
- * Accessible multi-column category catalogue with keyboard management,
- * category tab switching, and featured campaign card.
+ * Category flyout. The panel spans the nearest positioned ancestor, so the
+ * parent row should be `relative`.
  */
 export function MegaMenu({
   categories = defaultMegaMenuCategories,
   className,
 }: MegaMenuProps): React.JSX.Element {
-  const [isOpen, setIsOpen] = React.useState<boolean>(false);
-  const [activeCategoryId, setActiveCategoryId] = React.useState<string>(categories[0]?.id || '');
-  const menuRef = React.useRef<HTMLDivElement>(null);
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [activeId, setActiveId] = React.useState(categories[0]?.id ?? '');
+  const rootRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const timerRef = React.useRef<NodeJS.Timeout | null>(null);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openedByHover = React.useRef(false);
 
-  const activeCategory = categories.find((cat) => cat.id === activeCategoryId) || categories[0];
-
-  const handleMouseEnter = () => {
+  const active = categories.find((c) => c.id === activeId) ?? categories[0];
+  const close = (): void => setIsOpen(false);
+  const cancelTimer = (): void => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    setIsOpen(true);
   };
 
-  const handleMouseLeave = () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      setIsOpen(false);
-    }, 180);
-  };
+  React.useEffect(() => cancelTimer, []);
 
-  // Close on outside click
   React.useEffect(() => {
     if (!isOpen) return;
-
-    function handleClickOutside(event: MouseEvent): void {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+    const onDown = (e: MouseEvent): void => {
+      if (!rootRef.current?.contains(e.target as Node)) setIsOpen(false);
     };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
   }, [isOpen]);
-
-  // Close on Escape key press
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      setIsOpen(false);
-      triggerRef.current?.focus();
-    }
-  };
 
   return (
     <div
-      ref={menuRef}
-      onKeyDown={handleKeyDown}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      className={cn('relative inline-block', className)}
+      ref={rootRef}
+      className={cn('inline-block', className)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && isOpen) {
+          e.preventDefault();
+          close();
+          triggerRef.current?.focus();
+        }
+      }}
+      onMouseEnter={() => {
+        cancelTimer();
+        openedByHover.current = !isOpen;
+        setIsOpen(true);
+      }}
+      onMouseLeave={() => {
+        cancelTimer();
+        timerRef.current = setTimeout(close, 200);
+      }}
     >
-      {/* Trigger Button */}
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          // A click right after hover-open should not close the menu.
+          setIsOpen((open) => (openedByHover.current ? true : !open));
+          openedByHover.current = false;
+        }}
         aria-expanded={isOpen}
         aria-haspopup="true"
         aria-label="Toggle all categories catalogue"
         className={cn(
-          'inline-flex items-center gap-2 px-3 py-2 rounded-md font-semibold text-xs tracking-wide transition-colors cursor-pointer select-none',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
+          'inline-flex cursor-pointer select-none items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition-all',
           isOpen
-            ? 'bg-primary text-primary-foreground'
-            : 'bg-surface-muted text-fg-primary hover:bg-surface-elevated hover:text-primary'
+            ? 'bg-accent text-accent-foreground'
+            : 'bg-fg-primary text-fg-inverse hover:bg-accent hover:text-accent-foreground'
         )}
       >
         <LayoutGrid className="size-4" aria-hidden="true" />
         <span>All Categories</span>
         <ChevronDown
-          className={cn('size-3.5 transition-transform duration-200', isOpen && 'rotate-180')}
+          className={cn('size-3.5 transition-transform duration-300', isOpen && 'rotate-180')}
           aria-hidden="true"
         />
       </button>
 
-      {/* Flyout Panel */}
       {isOpen && (
         <div
           role="region"
           aria-label="Catalogue categories"
-          className={cn(
-            'fixed left-0 right-0 top-[var(--header-bottom,120px)] z-40 bg-surface-elevated/95 backdrop-blur-md border-y border-border-subtle shadow-xl',
-            'animate-in fade-in-0 duration-150'
-          )}
+          data-lenis-prevent
+          className="absolute inset-x-0 top-full z-40 max-h-[75vh] overflow-y-auto border-y border-border-subtle bg-surface-elevated shadow-(--shadow-lift) animate-in fade-in-0 slide-in-from-top-2 duration-200"
         >
           <Container size="standard" className="py-6">
-            <div className="grid grid-cols-12 gap-8 min-h-[340px]">
-              {/* Left Column: Category Tabs */}
+            <div className="grid min-h-72 grid-cols-12 gap-8">
               <div
                 role="tablist"
                 aria-label="Category tabs"
-                className="col-span-3 border-r border-border-subtle pr-4 space-y-1"
+                aria-orientation="vertical"
+                className="col-span-3 space-y-1 border-e border-border-subtle pe-4"
               >
                 {categories.map((category) => {
                   const Icon = category.icon ? categoryIcons[category.icon] : null;
-                  const isActive = category.id === activeCategoryId;
-
+                  const isActive = category.id === active?.id;
                   return (
                     <button
                       key={category.id}
+                      type="button"
                       role="tab"
                       id={`tab-${category.id}`}
                       aria-selected={isActive}
                       aria-controls={`panel-${category.id}`}
-                      onClick={() => setActiveCategoryId(category.id)}
-                      onMouseEnter={() => setActiveCategoryId(category.id)}
+                      onClick={() => setActiveId(category.id)}
+                      onMouseEnter={() => setActiveId(category.id)}
+                      onFocus={() => setActiveId(category.id)}
                       className={cn(
-                        'flex items-center justify-between w-full px-3 py-2.5 rounded-md text-xs font-semibold text-left transition-colors cursor-pointer',
-                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                        'flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-3 text-start text-sm font-semibold transition-all',
                         isActive
-                          ? 'bg-primary/10 text-primary font-bold'
-                          : 'text-fg-secondary hover:bg-surface-muted hover:text-fg-primary'
+                          ? 'bg-accent/15 text-fg-primary'
+                          : 'text-fg-secondary hover:bg-surface-muted'
                       )}
                     >
-                      <div className="flex items-center gap-2.5">
-                        {Icon && <Icon className="size-4 shrink-0 text-current opacity-80" />}
-                        <span>{category.label}</span>
-                      </div>
+                      <span className="flex items-center gap-2.5">
+                        {Icon && <Icon className={cn('size-4', isActive && 'text-primary')} />}
+                        {category.label}
+                      </span>
                       {category.badge && (
-                        <span className="text-[10px] uppercase font-bold text-primary bg-primary/15 px-1.5 py-0.5 rounded-full">
+                        <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold uppercase text-accent-foreground">
                           {category.badge}
                         </span>
                       )}
@@ -158,28 +149,25 @@ export function MegaMenu({
                 })}
               </div>
 
-              {/* Center Columns: Grouped Links */}
               <div
-                id={`panel-${activeCategory?.id}`}
+                id={`panel-${active?.id}`}
                 role="tabpanel"
-                aria-labelledby={`tab-${activeCategory?.id}`}
-                className="col-span-6 grid grid-cols-2 gap-6 pl-2"
+                aria-labelledby={`tab-${active?.id}`}
+                className="col-span-6 grid grid-cols-3 content-start gap-6"
               >
-                {activeCategory?.columns.map((column) => (
+                {active?.columns.map((column) => (
                   <div key={column.id} className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary border-b border-border-subtle pb-1.5">
-                      {column.title}
-                    </h4>
-                    <ul className="space-y-2">
+                    <h4 className="text-overline text-primary">{column.title}</h4>
+                    <ul className="space-y-1">
                       {column.items.map((item) => (
                         <li key={item.id}>
-                          <a
+                          <Link
                             href={item.href}
-                            onClick={() => setIsOpen(false)}
-                            className="text-xs text-fg-muted hover:text-primary transition-colors block py-0.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-xs"
+                            onClick={close}
+                            className="block py-1 text-sm text-fg-secondary transition-all hover:translate-x-1 hover:text-fg-primary"
                           >
                             {item.label}
-                          </a>
+                          </Link>
                         </li>
                       ))}
                     </ul>
@@ -187,38 +175,32 @@ export function MegaMenu({
                 ))}
               </div>
 
-              {/* Right Column: Featured Campaign Card */}
-              {activeCategory?.featured && (
-                <div className="col-span-3 border-l border-border-subtle pl-6 flex flex-col justify-between">
-                  <div className="space-y-3 rounded-lg border border-border-subtle bg-surface p-4 shadow-2xs">
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-primary">
-                      Curated Spotlight
+              {active?.featured && (
+                <div className="col-span-3 flex flex-col justify-between gap-4">
+                  <Link
+                    href={active.featured.href}
+                    onClick={close}
+                    className="group flex flex-1 flex-col justify-end gap-2 rounded-2xl border border-accent/30 bg-aurora bg-surface-muted p-5 transition-all hover:-translate-y-1 hover:shadow-(--shadow-lift)"
+                  >
+                    <span className="text-overline text-primary">Curated spotlight</span>
+                    <span className="font-serif text-xl font-semibold leading-tight text-fg-primary">
+                      {active.featured.title}
                     </span>
-                    <h5 className="text-sm font-bold text-fg-primary leading-tight">
-                      {activeCategory.featured.title}
-                    </h5>
-                    <p className="text-xs text-fg-muted leading-relaxed">
-                      {activeCategory.featured.description}
-                    </p>
-                    <a
-                      href={activeCategory.featured.href}
-                      onClick={() => setIsOpen(false)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline pt-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                    >
-                      <span>{activeCategory.featured.ctaText}</span>
-                      <ArrowRight className="size-3" aria-hidden="true" />
-                    </a>
-                  </div>
-
-                  <div className="pt-4 text-center">
-                    <a
-                      href={activeCategory.href}
-                      onClick={() => setIsOpen(false)}
-                      className="text-xs font-medium text-fg-muted hover:text-fg-primary underline underline-offset-4"
-                    >
-                      View all in {activeCategory.label}
-                    </a>
-                  </div>
+                    <span className="text-xs leading-relaxed text-fg-muted">
+                      {active.featured.description}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                      {active.featured.ctaText}
+                      <ArrowRight className="size-3 transition-transform group-hover:translate-x-1 rtl-mirror" />
+                    </span>
+                  </Link>
+                  <Link
+                    href={active.href}
+                    onClick={close}
+                    className="text-center text-xs font-semibold text-fg-muted underline underline-offset-4 hover:text-fg-primary"
+                  >
+                    View all in {active.label}
+                  </Link>
                 </div>
               )}
             </div>

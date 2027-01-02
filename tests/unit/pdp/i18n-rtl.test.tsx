@@ -1,8 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect , vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { I18nProvider, getTranslation, type TranslationKey } from '@/lib/i18n';
 import { MOCK_PRODUCTS, MOCK_SELLER_OFFERS } from '@/domains/catalog/fixtures';
 import { ProductDetailInteractiveView, type ProductDetailData } from '@/features/product-detail';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 describe('Phase 2D: PDP Localization, Translations & RTL Suite', () => {
   const product = MOCK_PRODUCTS.find((p) => p.id === 'prod-macbook-pro-16')!;
@@ -27,7 +29,6 @@ describe('Phase 2D: PDP Localization, Translations & RTL Suite', () => {
     expect(screen.getByText('الرئيسية')).toBeDefined(); // Home in Arabic
     expect(screen.getAllByText('أضف إلى السلة').length).toBeGreaterThan(0); // Add to cart in Arabic
     expect(screen.getByText('اشترِ الآن')).toBeDefined(); // Buy now in Arabic
-    expect(screen.getByText(/بيانات تجريبية/)).toBeDefined(); // Demo disclaimer in Arabic
   });
 
   it('renders PDP in Bengali with localized text', () => {
@@ -40,7 +41,6 @@ describe('Phase 2D: PDP Localization, Translations & RTL Suite', () => {
     expect(screen.getByText('হোম')).toBeDefined(); // Home in Bengali
     expect(screen.getAllByText('কার্টে যোগ করুন').length).toBeGreaterThan(0); // Add to cart in Bengali
     expect(screen.getByText('এখনই কিনুন')).toBeDefined(); // Buy now in Bengali
-    expect(screen.getByText(/ডেমো ফিক্সচার ডেটা/)).toBeDefined(); // Demo disclaimer in Bengali
   });
 
   it('renders PDP in Hindi with localized text', () => {
@@ -53,7 +53,6 @@ describe('Phase 2D: PDP Localization, Translations & RTL Suite', () => {
     expect(screen.getByText('होम')).toBeDefined(); // Home in Hindi
     expect(screen.getAllByText('कार्ट में जोड़ें').length).toBeGreaterThan(0); // Add to cart in Hindi
     expect(screen.getByText('अभी खरीदें')).toBeDefined(); // Buy now in Hindi
-    expect(screen.getByText(/डेमो फिक्सचर डेटा/)).toBeDefined(); // Demo disclaimer in Hindi
   });
 
   it('verifies 100% parity across all 4 supported locales for all PDP keys', () => {

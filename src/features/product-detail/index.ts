@@ -5,7 +5,7 @@
  */
 
 export * from './types';
-export * from './repository';
+export type * from './repository';
 export * from './fixtures/demo-feedback.fixture';
 export * from './utils/variant-lookup';
 export * from './utils/shipping';

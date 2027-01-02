@@ -1,21 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminReviewsView } from '@/features/admin';
+import { AdminLayout, AdminReviewsView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Content Moderation | Admin Platform',
-  description: 'Moderate customer reviews, spam reports, and community standard compliance.',
+  title: 'Reviews | Aureon Admin',
+  description: 'Moderate product reviews.',
 };
 
-export default function AdminReviewsPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="reviews:read">
-      <AdminLayout
-        title="Review & Content Moderation"
-        subtitle="Triage flagged customer reviews, investigate reported spam, and moderate published feedback."
-      >
-        <AdminReviewsView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Reviews" subtitle="Moderate product reviews.">
+      <AdminReviewsView />
+    </AdminLayout>
   );
 }

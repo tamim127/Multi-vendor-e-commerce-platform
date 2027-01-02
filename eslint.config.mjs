@@ -29,4 +29,17 @@ export default [
       '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports' }],
     },
   },
+  {
+    // Node CLI scripts. The screenshot and audit scripts also run callbacks inside a browser page.
+    files: ['scripts/**/*.{mjs,ts}'],
+    languageOptions: {
+      globals: Object.fromEntries(
+        [
+          'console', 'process', 'Buffer', 'URL', 'URLSearchParams', 'fetch', 'setTimeout',
+          'clearTimeout', 'setInterval', 'clearInterval', '__dirname', 'document', 'window',
+          'localStorage', 'getComputedStyle', 'performance',
+        ].map((name) => [name, 'readonly'])
+      ),
+    },
+  },
 ];

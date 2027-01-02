@@ -6,7 +6,6 @@ import { CURRENCY_METADATA_REGISTRY } from '@/domains/catalog/utils/money';
 import type { Money } from '@/domains/catalog/types/pricing';
 import { ProductDetailInteractiveView } from '@/features/product-detail';
 import { getRealProductDetail } from '@/server/catalog/catalog-service';
-import { AIRecommendationsRow } from '@/features/ai';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +40,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   if (!data) {
     return {
-      title: 'Product Not Found | Marketplace',
+      title: 'Product Not Found | Aureon',
       description: 'The requested product could not be found.',
     };
   }
@@ -53,7 +52,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     product.media.find((m) => m.role === 'primary')?.url ?? product.media[0]?.url;
 
   return {
-    title: `${title} | Marketplace`,
+    title: `${title} | Aureon`,
     description,
     openGraph: {
       title,
@@ -157,9 +156,6 @@ export default async function ProductDetailPage({ params }: PageProps): Promise<
       />
 
       <ProductDetailInteractiveView initialData={data} />
-      <div className="container mx-auto px-4 pb-12">
-        <AIRecommendationsRow productId={product.id} />
-      </div>
     </AppShell>
   );
 }

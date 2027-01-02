@@ -1,28 +1,27 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/shell/app-shell';
 import { ProductDiscoveryPage } from '@/features/catalog-discovery/components/product-discovery-page';
 import { PlpSkeleton } from '@/features/catalog-discovery/components/plp-states';
 
 export const metadata: Metadata = {
-  title: 'Products | Marketplace',
-  description: 'Browse marketplace products by category, brand, and specifications.',
+  title: "All products | Aureon",
+  description: "Browse products by category, brand, price and rating.",
+  alternates: { canonical: '/products' },
 };
 
-export default function ProductsRoutePage(): React.JSX.Element {
+export default async function ProductsRoutePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ deals?: string }>;
+}): Promise<React.JSX.Element> {
+  if ((await searchParams).deals === 'true') redirect('/deals');
   return (
     <AppShell>
-      <div className="bg-[#F6F8FB] min-h-screen py-6 md:py-8">
-        <React.Suspense
-          fallback={
-            <div className="container mx-auto px-4 py-8">
-              <PlpSkeleton />
-            </div>
-          }
-        >
-          <ProductDiscoveryPage />
-        </React.Suspense>
-      </div>
+      <React.Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-8"><PlpSkeleton /></div>}>
+        <ProductDiscoveryPage />
+      </React.Suspense>
     </AppShell>
   );
 }

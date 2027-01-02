@@ -217,12 +217,13 @@ describe('Phase 1E: Responsive Application Shell & Navigation Engine', () => {
         </I18nProvider>
       );
       expect(screen.getByRole('contentinfo')).toBeDefined();
-      expect(screen.getByText('Cross-Border Delivery')).toBeDefined();
+      expect(screen.getByText('Split Shipments')).toBeDefined();
       expect(screen.getByText('Customer Experience')).toBeDefined();
       expect(screen.getByText('Marketplace Ecosystem')).toBeDefined();
     });
 
-    it('handles newsletter form interaction', () => {
+    it('handles newsletter form interaction', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
       render(
         <I18nProvider>
           <SiteFooter />
@@ -232,7 +233,8 @@ describe('Phase 1E: Responsive Application Shell & Navigation Engine', () => {
       fireEvent.change(input, { target: { value: 'buyer@enterprise.com' } });
       const joinBtn = screen.getByRole('button', { name: /join/i });
       fireEvent.click(joinBtn);
-      expect(screen.getByText(/thank you\. you have been added/i)).toBeDefined();
+      expect(await screen.findByText(/thank you\. you have been added/i)).toBeDefined();
+      vi.unstubAllGlobals();
     });
   });
 

@@ -8,7 +8,7 @@
  * Zero external vector DB dependencies; fully verifiable in unit & E2E tests.
  */
 
-import { MOCK_PRODUCTS } from '@/domains/catalog/fixtures/products.fixture';
+import { CORE_PRODUCTS as MOCK_PRODUCTS } from '@/domains/catalog/fixtures/products.core.fixture';
 import type { Product } from '@/domains/catalog/types/product';
 import type {
   RecommendationItem,

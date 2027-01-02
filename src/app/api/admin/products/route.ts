@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminPermission } from '@/server/auth/auth-middleware';
 import { moderateProduct } from '@/server/admin/admin-service';
@@ -20,6 +20,13 @@ export async function GET(request: Request): Promise<NextResponse> {
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)));
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const offset = (page - 1) * limit;
+    const q = searchParams.get('q')?.trim().slice(0, 100) ?? '';
+    const status = ModerateProductSchema.shape.moderationStatus.safeParse(searchParams.get('status'));
+
+    // Searching in SQL: a filter over one page cannot find a listing among thousands.
+    const where = `WHERE ($1 = '' OR p.title_en ILIKE $2 OR p.sku ILIKE $2)
+                   AND ($3::text IS NULL OR p.moderation_status = $3)`;
+    const filters = [q, `%${q.replace(/[\\%_]/g, '\\$&')}%`, status.success ? status.data : null];
 
     const [rowsRes, countRes] = await Promise.all([
       dbQuery(
@@ -29,11 +36,12 @@ export async function GET(request: Request): Promise<NextResponse> {
          FROM products p
          LEFT JOIN brands b ON b.id = p.brand_id
          LEFT JOIN categories c ON c.id = p.category_id
+         ${where}
          ORDER BY p.updated_at DESC
-         LIMIT $1 OFFSET $2;`,
-        [limit, offset]
+         LIMIT $4 OFFSET $5;`,
+        [...filters, limit, offset]
       ),
-      dbQuery<{ total: string }>('SELECT COUNT(*) AS total FROM products;'),
+      dbQuery<{ total: string }>(`SELECT COUNT(*) AS total FROM products p ${where};`, filters),
     ]);
 
     return apiSuccess(rowsRes.rows, {

@@ -32,7 +32,7 @@ export const AIRequestOptionsSchema: z.ZodType<AIRequestOptions> = z.object({
   timeoutMs: z.number().int().positive().max(60000).optional(),
   correlationId: z.string().optional(),
   systemPrompt: z.string().max(8000).optional(),
-  jsonSchema: z.record(z.unknown()).optional(),
+  jsonSchema: z.record(z.string(), z.unknown()).optional(),
   responseFormat: z.enum(['text', 'json']).optional(),
 });
 

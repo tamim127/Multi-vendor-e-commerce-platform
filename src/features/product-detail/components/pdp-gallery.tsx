@@ -82,14 +82,26 @@ export function PdpGallery({
         {/* Media Content */}
         {activeMedia ? (
           <div className="relative h-full w-full flex items-center justify-center p-4">
-            <Image
-              src={activeMedia.url}
-              alt={activeAlt}
-              fill
-              sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 40vw"
-              priority
-              className="object-contain transition-transform duration-300 group-hover:scale-105"
-            />
+            {activeMedia.type === 'video' ? (
+              <video
+                key={activeMedia.url}
+                src={activeMedia.url}
+                aria-label={activeAlt}
+                controls
+                playsInline
+                preload="metadata"
+                className="h-full w-full object-contain"
+              />
+            ) : (
+              <Image
+                src={activeMedia.url}
+                alt={activeAlt}
+                fill
+                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 40vw"
+                priority
+                className="object-contain transition-transform duration-300 group-hover:scale-105"
+              />
+            )}
           </div>
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center text-fg-subtle">
@@ -148,13 +160,19 @@ export function PdpGallery({
                     : 'border-border-default opacity-70 hover:opacity-100 hover:border-border-strong'
                 }`}
               >
-                <Image
-                  src={media.thumbnailUrl || media.url}
-                  alt={thumbAlt}
-                  fill
-                  sizes="80px"
-                  className="object-contain p-1"
-                />
+                {media.type === 'video' && !media.thumbnailUrl ? (
+                  <span className="flex h-full w-full items-center justify-center text-xs font-semibold text-fg-secondary">
+                    Video
+                  </span>
+                ) : (
+                  <Image
+                    src={media.thumbnailUrl || media.url}
+                    alt={thumbAlt}
+                    fill
+                    sizes="80px"
+                    className="object-contain p-1"
+                  />
+                )}
               </button>
             );
           })}

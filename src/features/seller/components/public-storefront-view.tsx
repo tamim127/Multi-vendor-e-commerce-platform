@@ -70,6 +70,7 @@ export function PublicStorefrontView({ slug }: PublicStorefrontViewProps): React
             src={storefront.bannerUrl}
             alt={storefront.name}
             fill
+            sizes="(max-width: 768px) 100vw, 1200px"
             className="object-cover"
             priority
           />
@@ -90,6 +91,7 @@ export function PublicStorefrontView({ slug }: PublicStorefrontViewProps): React
                     src={storefront.logoUrl}
                     alt={storefront.name}
                     fill
+                    sizes="(max-width: 768px) 100vw, 1200px"
                     className="object-cover"
                   />
                 ) : (
@@ -122,8 +124,8 @@ export function PublicStorefrontView({ slug }: PublicStorefrontViewProps): React
                 </p>
 
                 <div className="mt-2 flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-1 text-amber-500 font-semibold">
-                    <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
+                  <div className="flex items-center gap-1 text-primary font-semibold">
+                    <Star className="h-4 w-4 fill-amber-500 text-primary" />
                     <span>{storefront.rating.average.toFixed(1)}</span>
                     <span className="text-muted-foreground font-normal">
                       ({storefront.rating.count.toLocaleString()} ratings)

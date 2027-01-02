@@ -1,29 +1,18 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminProductDetailView } from '@/features/admin';
+import { AdminLayout, AdminProductDetailView } from '@/features/admin';
 
-interface PageProps {
-  params: Promise<{ productId: string }>;
-}
+export const metadata: Metadata = { title: 'Product details | Aureon Admin' };
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { productId } = await params;
-  return {
-    title: `Product ${productId} | Admin Platform`,
-    description: `Inspect canonical specifications and commercial seller offers for product ${productId}.`,
-  };
-}
-
-export default async function AdminProductDetailPage({
+export default async function Page({
   params,
-}: PageProps): Promise<React.JSX.Element> {
+}: {
+  params: Promise<{ productId: string }>;
+}): Promise<React.JSX.Element> {
   const { productId } = await params;
-
   return (
-    <AdminGuard requiredPermission="catalog:read">
-      <AdminLayout>
-        <AdminProductDetailView productId={productId} />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Product details">
+      <AdminProductDetailView productId={decodeURIComponent(productId)} />
+    </AdminLayout>
   );
 }

@@ -68,7 +68,7 @@ export function PlpEmptyState({ onResetFilters, query }: PlpEmptyStateProps): Re
       </div>
       <h3 className="text-lg font-bold text-fg-primary mb-2">{t('plp.noResultsTitle')}</h3>
       <p className="text-sm text-fg-muted max-w-md mb-6">
-        {query ? t('plp.noSearchResultsDesc') : t('plp.noResultsDesc')}
+        {query ? t('plp.noSearchResultsDesc', { query: query ?? '' }) : t('plp.noResultsDesc')}
       </p>
       <Button
         type="button"

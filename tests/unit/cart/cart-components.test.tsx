@@ -145,7 +145,7 @@ describe('Shopping Cart UI Components', () => {
       expect(screen.getByText(/Proceed to Checkout/i)).toBeDefined();
 
       // Buyer protection indicators
-      expect(screen.getByText(/Marketplace Buyer Protection guarantee/i)).toBeDefined();
+      expect(screen.getByText(/30-day returns from delivery/i)).toBeDefined();
     });
 
     it('allows clearing the cart completely', () => {

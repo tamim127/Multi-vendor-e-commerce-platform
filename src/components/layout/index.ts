@@ -12,3 +12,4 @@ export * from './header/language-selector';
 export * from './footer/footer';
 export * from './footer/mobile-bottom-nav';
 export * from './shell/app-shell';
+export * from '../brand/brand-mark';

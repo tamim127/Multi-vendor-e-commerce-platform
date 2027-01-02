@@ -5,18 +5,15 @@ import { LoginPageView } from '@/features/auth';
 
 export const metadata: Metadata = {
   title: 'Sign In | Aureon Marketplace',
-  description: 'Sign in to access your orders, saved addresses, and customer wishlist.',
+  description: 'Sign in to your orders, addresses and wishlist.',
 };
 
 export default function AccountLoginPage(): React.JSX.Element {
   return (
     <AppShell hideBottomNav>
-      <React.Suspense
-        fallback={<div className="py-16 text-center text-xs text-fg-muted">Loading sign in...</div>}
-      >
+      <React.Suspense fallback={<div className="min-h-[60vh]" />}>
         <LoginPageView />
       </React.Suspense>
     </AppShell>
   );
 }
-

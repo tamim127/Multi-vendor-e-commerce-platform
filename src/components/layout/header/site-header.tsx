@@ -7,10 +7,6 @@ export interface SiteHeaderProps extends React.HTMLAttributes<HTMLElement> {
   sticky?: boolean;
 }
 
-/**
- * Enterprise Site Header.
- * Coordinates DesktopHeader and MobileHeader with sticky viewport positioning.
- */
 export function SiteHeader({
   sticky = true,
   className,
@@ -19,11 +15,8 @@ export function SiteHeader({
   return (
     <header
       role="banner"
-      className={cn(
-        'w-full z-40 transition-all duration-200',
-        sticky && 'sticky top-0 shadow-2xs',
-        className
-      )}
+      // The negative offset lets the desktop utility strip (h-9) scroll away.
+      className={cn('z-40 w-full', sticky && 'sticky top-0 lg:-top-9', className)}
       {...props}
     >
       <DesktopHeader />

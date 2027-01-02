@@ -16,7 +16,7 @@ export function AIAssistantWidget(): React.JSX.Element {
   const { isOpen, toggleOpen } = useAIAssistant();
 
   return (
-    <div className="fixed bottom-6 right-6 z-40 print:hidden">
+    <div className="fixed bottom-20 right-4 z-40 print:hidden lg:bottom-6 lg:right-6">
       <button
         type="button"
         onClick={toggleOpen}

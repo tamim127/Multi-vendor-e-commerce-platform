@@ -26,3 +26,4 @@ export * from './components/admin-settings-view';
 export * from './components/admin-notifications-view';
 export * from './components/admin-audit-logs-view';
 export * from './components/admin-analytics-view';
+export * from './components/admin-inbox-view';

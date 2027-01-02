@@ -3,16 +3,13 @@ import type { Metadata } from 'next';
 import { SellerLayout, SellerInventoryView } from '@/features/seller';
 
 export const metadata: Metadata = {
-  title: 'Inventory Management | Marketplace Seller Central',
-  description: 'Track SKU availability, location, and stock alert levels.',
+  title: 'Inventory | Aureon Seller Console',
+  description: 'Stock on hand, reserved and available.',
 };
 
-export default function SellerInventoryPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <SellerLayout
-      title="Inventory Matrix"
-      subtitle="Monitor SKU stock, warehouse locations, and trigger inventory replenishment."
-    >
+    <SellerLayout title="Inventory" subtitle="Stock on hand, reserved and available.">
       <SellerInventoryView />
     </SellerLayout>
   );

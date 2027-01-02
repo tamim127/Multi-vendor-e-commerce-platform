@@ -6,9 +6,19 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
+/* inline: utilities read the semantic variable on the element itself, so a
+ * nested `.dark` band flips correctly. */
+@theme inline {
   /* Colors */
   --color-canvas: var(--color-bg-canvas);
+  /* shadcn-style aliases (used by some feature components) */
+  --color-background: var(--color-bg-canvas);
+  --color-foreground: var(--color-fg-primary);
+  --color-popover: var(--color-bg-surface-elevated);
+  --color-popover-foreground: var(--color-fg-primary);
+  --color-border: var(--color-border-default);
+  --color-muted: var(--color-muted);
+  --color-muted-foreground: var(--color-muted-foreground);
   --color-surface: var(--color-bg-surface);
   --color-surface-muted: var(--color-bg-surface-muted);
   --color-surface-elevated: var(--color-bg-surface-elevated);
@@ -59,6 +69,9 @@
   --color-price-strike: var(--color-commerce-price-strike);
   --color-rating-star: var(--color-commerce-rating-star);
 
+}
+
+@theme {
   /* Font Sizes */
   --text-2xs: var(--primitive-font-size-2xs);
   --text-xs: var(--primitive-font-size-xs);
@@ -93,6 +106,24 @@
   --shadow-xl: var(--primitive-shadow-xl);
   --shadow-2xl: var(--primitive-shadow-2xl);
   --shadow-overlay: var(--primitive-shadow-overlay);
+
+  /* Motion */
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-marquee: marquee 32s linear infinite;
+  --ease-out-expo: var(--primitive-ease-emphasized);
+
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+  @keyframes marquee {
+    to { transform: translateX(-50%); }
+  }
 
   /* Breakpoints */
   --breakpoint-xs: 320px;
@@ -138,11 +169,93 @@ body {
 }
 
 .theme-gold-gradient {
-  background: linear-gradient(135deg, #FBBF24 0%, #F59E0B 50%, #D97706 100%);
+  background: var(--gradient-gold);
 }
 
 .theme-gold-text {
-  background: linear-gradient(90deg, #FDE68A 0%, #FBBF24 50%, #F59E0B 100%);
+  background: var(--gradient-gold-text);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+ * Aureon surface recipes. See docs/DESIGN-SYSTEM.md.
+ * ------------------------------------------------------------------------- */
+:root {
+  --gradient-gold: linear-gradient(135deg, #fcd34d 0%, #f59e0b 55%, #d97706 100%);
+  --gradient-gold-text: linear-gradient(92deg, #92580a 0%, #b7791f 50%, #92580a 100%);
+  --shadow-soft: 0 1px 2px rgb(24 20 12 / 0.04), 0 8px 24px -8px rgb(24 20 12 / 0.08);
+  --shadow-lift: 0 4px 8px rgb(24 20 12 / 0.05), 0 24px 48px -16px rgb(24 20 12 / 0.18);
+}
+
+.dark {
+  --gradient-gold-text: linear-gradient(92deg, #fde68a 0%, #fbbf24 50%, #fde68a 100%);
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -8px rgb(0 0 0 / 0.5);
+  --shadow-lift: 0 4px 8px rgb(0 0 0 / 0.4), 0 24px 48px -16px rgb(0 0 0 / 0.7);
+}
+
+@layer base {
+  body {
+    background-color: var(--color-bg-canvas);
+    color: var(--color-fg-primary);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background-color: var(--color-selection-bg);
+    color: var(--color-selection-fg);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  .surface-card {
+    background-color: var(--color-bg-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--primitive-radius-xl);
+    box-shadow: var(--shadow-soft);
+  }
+  .glass {
+    background-color: color-mix(in oklab, var(--color-bg-surface) 82%, transparent);
+    backdrop-filter: blur(14px) saturate(1.4);
+  }
+  .bg-aurora {
+    background-image:
+      radial-gradient(60% 80% at 12% 0%, rgb(245 158 11 / 0.14), transparent 70%),
+      radial-gradient(50% 70% at 92% 8%, rgb(217 119 6 / 0.1), transparent 70%);
+  }
+  .skeleton-shimmer {
+    background-image: linear-gradient(
+      100deg,
+      transparent 30%,
+      color-mix(in oklab, var(--color-bg-surface) 70%, transparent) 50%,
+      transparent 70%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+}
+
+/* Lenis smooth scrolling */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis:not(.lenis-autoToggle).lenis-stopped {
+  overflow: clip;
+}
+.lenis [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
 }

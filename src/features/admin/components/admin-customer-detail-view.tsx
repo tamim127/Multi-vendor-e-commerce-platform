@@ -1,280 +1,126 @@
 'use client';
 
-/**
- * ==============================================================================
- * ADMIN CUSTOMER DETAIL VIEW
- * ==============================================================================
- * Deep customer profile inspection, lifetime order history, administrative notes,
- * and account status management (suspension/reactivation).
- */
-
-import React, { useState } from 'react';
+import * as React from 'react';
 import Link from 'next/link';
-import { useAdmin } from '../context/admin-context';
-import type { CustomerAccountStatus } from '@/domains/admin';
-import type { CustomerOrder } from '@/domains/customer/types/order';
-import { formatMinorToCurrency } from '@/domains/admin/utils/analytics';
-import { DEMO_ORDERS } from '@/domains/customer/fixtures/orders.fixture';
-import { Button } from '@/components/ui/button/button';
-import {
-  ArrowLeft,
-  User,
-  ShieldAlert,
-  ShoppingBag,
-  CheckCircle2,
-  AlertTriangle,
-} from 'lucide-react';
+import type { Money } from '@/domains/catalog/types/pricing';
+import { DataTable, Facts, formatDate, humanize, money, Panel, StatusBadge } from '@/features/console/ui';
+import { DetailPage, History, type AuditEntry } from './admin-detail';
+import { customerDecisions, Decide } from './moderation';
 
-export interface AdminCustomerDetailViewProps {
-  customerId: string;
+interface Customer {
+  id: string;
+  email: string;
+  name: string;
+  phone: string | null;
+  status: string;
+  role: string;
+  adminRole: string | null;
+  emailVerified: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  ordersCount: number;
+  totalSpent: Money;
+  orders: Array<{ orderId: string; status: string; paymentStatus: string; itemCount: number; grandTotal: Money; createdAt: string }>;
+  addresses: Array<{ id: string; fullName: string; streetAddress: string; city: string; countryCode: string }>;
+  returns: Array<{ returnId: string; orderId: string; status: string }>;
+  refunds: Array<{ refundId: string; orderId: string; status: string; amount: Money }>;
+  history: AuditEntry[];
 }
 
-export function AdminCustomerDetailView({
-  customerId,
-}: AdminCustomerDetailViewProps): React.JSX.Element {
-  const { customers, moderateCustomer, hasPermission } = useAdmin();
+const orderLink = (id: string) => (
+  <Link href={`/admin/orders/${encodeURIComponent(id)}`} className="font-semibold text-primary hover:underline">
+    {id}
+  </Link>
+);
 
-  const [noteInput, setNoteInput] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const canModerate = hasPermission('customers:moderate');
-
-  const customer = customers.find((c) => c.id === customerId) || {
-    id: customerId,
-    email: 'customer@example.demo',
-    firstName: 'Demo',
-    lastName: 'Customer',
-    phoneNumber: '+1 512-555-0100',
-    status: 'active' as CustomerAccountStatus,
-    totalOrders: 2,
-    totalSpentMinor: 25800,
-    joinedAt: '2026-01-10T10:00:00Z',
-    notes: ['Initial demo profile created.'],
-  };
-
-  const customerOrders: CustomerOrder[] = DEMO_ORDERS.filter(
-    (o: CustomerOrder) => !o.customerId || o.customerId === customerId
-  );
-
-  const handleStatusChange = async (newStatus: CustomerAccountStatus): Promise<void> => {
-    setSubmitting(true);
-    try {
-      await moderateCustomer(
-        customerId,
-        newStatus,
-        noteInput.trim() ? noteInput : `Administrative status transition to ${newStatus}`
-      );
-      setNoteInput('');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
+export function AdminCustomerDetailView({ customerId }: { customerId: string }): React.JSX.Element {
   return (
-    <div className="space-y-6">
-      {/* Back Link */}
-      <div>
-        <Link
-          href="/admin/customers"
-          className="inline-flex items-center text-xs font-semibold text-muted-foreground hover:text-foreground mb-2"
-        >
-          <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-          Back to Customer Directory
-        </Link>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              {customer.firstName} {customer.lastName}
-            </h1>
-            <span className="font-mono text-xs rounded-full bg-secondary px-2.5 py-0.5 text-secondary-foreground">
-              {customer.id}
-            </span>
-          </div>
-
-          <div>
-            {customer.status === 'active' ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-3.5 w-3.5" /> Active Account
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-3 py-1 text-xs font-bold text-red-600 dark:text-red-400">
-                <ShieldAlert className="h-3.5 w-3.5" /> Suspended Account
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Left Column: Profile Information & Order History */}
-        <div className="space-y-6 lg:col-span-2">
-          {/* Identity & Contact Card */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-              <User className="h-5 w-5 text-primary" />
-              <h2 className="text-base font-bold text-foreground">Customer Profile Information</h2>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
-              <div>
-                <span className="text-muted-foreground">Full Name</span>
-                <p className="font-semibold text-foreground mt-0.5">
-                  {customer.firstName} {customer.lastName}
-                </p>
-              </div>
-
-              <div>
-                <span className="text-muted-foreground">Registered Email</span>
-                <p className="font-mono font-semibold text-foreground mt-0.5">{customer.email}</p>
-              </div>
-
-              <div>
-                <span className="text-muted-foreground">Phone Number</span>
-                <p className="font-mono text-foreground mt-0.5">{customer.phoneNumber || 'N/A'}</p>
-              </div>
-
-              <div>
-                <span className="text-muted-foreground">Account Created</span>
-                <p className="text-foreground mt-0.5">
-                  {new Date(customer.joinedAt).toLocaleDateString()}
-                </p>
-              </div>
-
-              <div>
-                <span className="text-muted-foreground">Lifetime Completed Orders</span>
-                <p className="font-bold text-foreground mt-0.5">{customer.totalOrders}</p>
-              </div>
-
-              <div>
-                <span className="text-muted-foreground">Gross Spend Volume</span>
-                <p className="font-mono font-bold text-primary mt-0.5">
-                  {formatMinorToCurrency(customer.totalSpentMinor, 'USD')}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Orders Associated with Customer */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="h-5 w-5 text-primary" />
-                <h2 className="text-base font-bold text-foreground">Recent Order History</h2>
-              </div>
-              <span className="text-xs text-muted-foreground">
-                {customerOrders.length} records found
-              </span>
-            </div>
-
-            <div className="mt-4 divide-y divide-border">
-              {customerOrders.length === 0 ? (
-                <p className="py-4 text-center text-xs text-muted-foreground">
-                  No orders placed yet.
-                </p>
+    <DetailPage<Customer> url={`/api/admin/customers/${encodeURIComponent(customerId)}`} back="/admin/customers" noun="Customer">
+      {(c, reload) => (
+        <>
+          <Panel
+            title={c.name}
+            description={c.email}
+            actions={
+              <Decide
+                url="/api/admin/customers"
+                subject={c.email}
+                options={customerDecisions(c.status)}
+                body={(status) => ({ customerId: c.id, status })}
+                noteKey="note"
+                onDone={reload}
+              />
+            }
+          >
+            <StatusBadge status={c.status} />
+          </Panel>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel title="Account">
+              <Facts
+                items={[
+                  ['Role', humanize(c.adminRole ?? c.role)],
+                  ['Email verified', c.emailVerified ? 'Yes' : 'No'],
+                  ['Phone', c.phone || '-'],
+                  ['Joined', formatDate(c.createdAt)],
+                  ['Last sign in', formatDate(c.lastLoginAt, true)],
+                  ['Orders', c.ordersCount],
+                  ['Total spent', money(c.totalSpent)],
+                ]}
+              />
+            </Panel>
+            <Panel title="Addresses">
+              {c.addresses.length === 0 ? (
+                <p className="text-sm text-fg-muted">No saved addresses.</p>
               ) : (
-                customerOrders.map((ord) => (
-                  <div key={ord.orderId} className="py-3 flex items-center justify-between text-xs">
-                    <div>
-                      <Link
-                        href={`/admin/orders/${ord.orderId}`}
-                        className="font-bold text-primary hover:underline"
-                      >
-                        {ord.orderId}
-                      </Link>
-                      <div className="text-[11px] text-muted-foreground">
-                        {new Date(ord.createdAt).toLocaleDateString()} · {ord.itemCount} items
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <div className="font-mono font-bold text-foreground">
-                        {formatMinorToCurrency(ord.grandTotal.amountMinor, ord.currency)}
-                      </div>
-                      <span className="rounded bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase">
-                        {ord.status}
+                <ul className="space-y-3 text-sm">
+                  {c.addresses.map((a) => (
+                    <li key={a.id}>
+                      <strong>{a.fullName}</strong>
+                      <span className="block text-fg-muted">
+                        {a.streetAddress}, {a.city}, {a.countryCode}
                       </span>
-                    </div>
-                  </div>
-                ))
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
+            </Panel>
           </div>
-        </div>
-
-        {/* Right Column: Account Moderation */}
-        <div className="space-y-6">
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="text-base font-bold text-foreground">Account Status Moderation</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Restrict buyer capabilities or manage compliance holds.
-            </p>
-
-            {canModerate ? (
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label htmlFor="customer-note" className="text-xs font-medium text-foreground">
-                    Administrative Rationale / Internal Note
-                  </label>
-                  <textarea
-                    id="customer-note"
-                    value={noteInput}
-                    onChange={(e) => setNoteInput(e.target.value)}
-                    placeholder="Enter reason for account hold or status update..."
-                    className="mt-1 w-full rounded-lg border border-border bg-background p-2.5 text-xs text-foreground placeholder:text-muted-foreground"
-                    rows={3}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  {customer.status === 'active' ? (
-                    <Button
-                      variant="destructive"
-                      className="w-full justify-center"
-                      disabled={submitting}
-                      onClick={() => handleStatusChange('suspended')}
-                    >
-                      <AlertTriangle className="mr-1.5 h-4 w-4" />
-                      Suspend Customer Account
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="primary"
-                      className="w-full justify-center"
-                      disabled={submitting}
-                      onClick={() => handleStatusChange('active')}
-                    >
-                      <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                      Reactivate Customer Account
-                    </Button>
-                  )}
-                </div>
-              </div>
+          <Panel title="Orders">
+            {c.orders.length === 0 ? (
+              <p className="text-sm text-fg-muted">No orders.</p>
             ) : (
-              <p className="mt-4 text-xs text-muted-foreground italic">
-                You do not have permission to moderate customer accounts.
-              </p>
+              <DataTable
+                label="Orders"
+                rows={c.orders}
+                rowKey={(o) => o.orderId}
+                columns={[
+                  { header: 'Order', cell: (o) => orderLink(o.orderId) },
+                  { header: 'Placed', cell: (o) => formatDate(o.createdAt) },
+                  { header: 'Total', cell: (o) => money(o.grandTotal) },
+                  { header: 'Status', cell: (o) => <StatusBadge status={o.status} /> },
+                ]}
+              />
             )}
-          </div>
-
-          {/* Internal Notes History */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h3 className="text-sm font-bold text-foreground">Compliance & Account Notes</h3>
-            <div className="mt-3 space-y-2">
-              {customer.notes && customer.notes.length > 0 ? (
-                customer.notes.map((note, idx) => (
-                  <div key={idx} className="rounded-lg bg-muted/40 p-2.5 text-xs text-foreground">
-                    {note}
-                  </div>
-                ))
-              ) : (
-                <p className="text-xs text-muted-foreground italic">
-                  No administrative notes recorded.
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+          </Panel>
+          {(c.returns.length > 0 || c.refunds.length > 0) && (
+            <Panel title="Returns and refunds">
+              <ul className="space-y-2 text-sm">
+                {c.returns.map((r) => (
+                  <li key={r.returnId} className="flex flex-wrap items-center gap-2">
+                    Return on {orderLink(r.orderId)} <StatusBadge status={r.status} />
+                  </li>
+                ))}
+                {c.refunds.map((r) => (
+                  <li key={r.refundId} className="flex flex-wrap items-center gap-2">
+                    Refund of {money(r.amount)} on {orderLink(r.orderId)} <StatusBadge status={r.status} />
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+          <History entries={c.history} />
+        </>
+      )}
+    </DetailPage>
   );
 }

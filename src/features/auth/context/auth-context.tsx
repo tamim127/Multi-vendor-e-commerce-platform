@@ -12,7 +12,6 @@ import type {
   RegisterCredentials,
   AuthSession,
 } from '@/domains/customer/types/auth';
-import { DEMO_ADDRESSES } from '@/domains/customer/fixtures/customer.fixture';
 import {
   LoginSchema,
   RegisterSchema,
@@ -56,9 +55,7 @@ export function AuthProvider({
   initialCustomer = null,
 }: AuthProviderProps): React.JSX.Element {
   const [customer, setCustomer] = React.useState<Customer | null>(initialCustomer);
-  const [addresses, setAddresses] = React.useState<CustomerAddress[]>(
-    initialCustomer ? DEMO_ADDRESSES : []
-  );
+  const [addresses, setAddresses] = React.useState<CustomerAddress[]>([]);
   const [session, setSession] = React.useState<AuthSession | null>(null);
   const [isLoading, setIsLoading] = React.useState<boolean>(!initialCustomer);
   const [authError, setAuthError] = React.useState<string | null>(null);
@@ -116,10 +113,11 @@ export function AuthProvider({
   React.useEffect(() => {
     if (initialCustomer) {
       setIsLoading(false);
+      void fetchAddresses();
       return;
     }
     void refreshSession();
-  }, [initialCustomer, refreshSession]);
+  }, [initialCustomer, refreshSession, fetchAddresses]);
 
   const login = React.useCallback(
     async (credentials: LoginCredentials): Promise<{ success: boolean; error?: string }> => {
@@ -377,11 +375,12 @@ export function AuthProvider({
         body: JSON.stringify({ preferences: prefs }),
       });
       const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
-        setCustomer((prev) =>
-          prev ? { ...prev, preferences: json.data.preferences || { ...prev.preferences, ...prefs } } : null
-        );
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to save your preference');
       }
+      setCustomer((prev) =>
+        prev ? { ...prev, preferences: json.data.preferences || { ...prev.preferences, ...prefs } } : null
+      );
     },
     []
   );

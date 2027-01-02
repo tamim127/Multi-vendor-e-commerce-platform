@@ -1,273 +1,222 @@
 'use client';
 
-/**
- * ==============================================================================
- * ADMIN ORDER DETAIL & FULFILLMENT OVERSIGHT VIEW
- * ==============================================================================
- * Multi-vendor split package inspection, recipient details, tracking information,
- * and internal administrative timeline logs.
- */
-
-import React, { useState } from 'react';
+import * as React from 'react';
 import Link from 'next/link';
-import { useAdmin } from '../context/admin-context';
-import { DEMO_ORDERS } from '@/domains/customer/fixtures/orders.fixture';
-import { formatMinorToCurrency } from '@/domains/admin/utils/analytics';
+import type { Money } from '@/domains/catalog/types/pricing';
 import { Button } from '@/components/ui/button/button';
-import { ArrowLeft, Truck, MapPin, Plus } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea/textarea';
+import { api } from '@/features/console/api';
+import { Facts, formatDate, humanize, money, Panel, StatusBadge, useAction } from '@/features/console/ui';
+import { DetailPage } from './admin-detail';
+import { Decide } from './moderation';
 
-export interface AdminOrderDetailViewProps {
+interface Order {
   orderId: string;
+  status: string;
+  paymentStatus: string;
+  fulfillmentStatus: string;
+  paymentMethod: string;
+  deliveryMethod: string;
+  customer: { id: string; email: string; name: string };
+  contactEmail: string | null;
+  shippingAddress: Record<string, string> | null;
+  itemsSubtotal: Money;
+  discountTotal: Money;
+  couponCode: string | null;
+  shippingTotal: Money;
+  taxTotal: Money;
+  grandTotal: Money;
+  packages: Array<{ packageId: string; packageNumber: string; sellerId: string; sellerName: string; status: string; carrier: string | null; trackingNumber: string | null }>;
+  items: Array<{ orderItemId: string; packageId: string; productId: string; title: string; quantity: number; lineTotal: Money }>;
+  payments: Array<{ paymentId: string; provider: string; status: string; testMode: boolean; amount: Money; createdAt: string }>;
+  refunds: Array<{ refundId: string; status: string; amount: Money; reason: string }>;
+  returns: Array<{ returnId: string; status: string; itemsSummary: string }>;
+  timeline: Array<{ scope: string; previousStatus: string | null; newStatus: string; actorRole: string; at: string }>;
+  notes: Array<{ id: string; authorName: string; note: string; at: string }>;
+  createdAt: string;
 }
 
-export function AdminOrderDetailView({ orderId }: AdminOrderDetailViewProps): React.JSX.Element {
-  const { orders, orderTimelineNotes, addOrderTimelineNote, hasPermission } = useAdmin();
+// The server's allowed moves; refunds go through the refund queue.
+const NEXT: Record<string, string[]> = {
+  pending_payment: ['cancelled'],
+  confirmed: ['processing', 'cancelled'],
+  processing: ['partially_shipped', 'shipped', 'cancelled'],
+  partially_shipped: ['shipped', 'delivered'],
+  shipped: ['delivered'],
+};
 
-  const [noteText, setNoteText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const canWrite = hasPermission('orders:write');
-
-  const order = orders.find((o) => o.orderId === orderId) || DEMO_ORDERS[0]!;
-  const customNotes = orderTimelineNotes[orderId] || [];
-
-  const handleAddNote = async (e: React.FormEvent): Promise<void> => {
-    e.preventDefault();
-    if (!noteText.trim()) return;
-
-    setSubmitting(true);
-    try {
-      await addOrderTimelineNote(orderId, noteText.trim());
-      setNoteText('');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
+function Notes({ order, reload }: { order: Order; reload: () => Promise<void> }) {
+  const [note, setNote] = React.useState('');
+  const { pending, run } = useAction();
   return (
-    <div className="space-y-6">
-      {/* Back navigation */}
-      <div>
-        <Link
-          href="/admin/orders"
-          className="inline-flex items-center text-xs font-semibold text-muted-foreground hover:text-foreground mb-2"
-        >
-          <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-          Back to Order Directory
-        </Link>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Order #{order.orderId}
-            </h1>
-            <span className="rounded-full bg-primary/10 px-3 py-1 font-mono text-xs font-bold text-primary uppercase">
-              {order.status}
+    <Panel title="Internal notes">
+      <ul className="mb-4 space-y-3 text-sm">
+        {order.notes.map((n) => (
+          <li key={n.id}>
+            {n.note}
+            <span className="block text-xs text-fg-muted">
+              {n.authorName}, {formatDate(n.at, true)}
             </span>
-          </div>
+          </li>
+        ))}
+        {order.notes.length === 0 && <li className="text-fg-muted">No notes yet.</li>}
+      </ul>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(
+            'note',
+            async () => {
+              await api('/api/admin/orders', { method: 'PATCH', body: { action: 'add_note', orderId: order.orderId, note: note.trim() } });
+              setNote('');
+              await reload();
+            },
+            'Note added'
+          );
+        }}
+      >
+        <Textarea label="New note" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+        <Button type="submit" variant="tertiary" size="lg" disabled={note.trim().length < 2} loading={pending === 'note'}>
+          Add note
+        </Button>
+      </form>
+    </Panel>
+  );
+}
 
-          <div className="text-sm font-mono text-muted-foreground">
-            Placed: {new Date(order.createdAt).toLocaleString()}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Left Column: Vendor Packages & Products */}
-        <div className="space-y-6 lg:col-span-2">
-          {/* Vendor Split Packages */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-              <Truck className="h-5 w-5 text-primary" />
-              <h2 className="text-base font-bold text-foreground">
-                Multi-Vendor Packages ({order.vendorPackages?.length || 1})
-              </h2>
+export function AdminOrderDetailView({ orderId }: { orderId: string }): React.JSX.Element {
+  return (
+    <DetailPage<Order> url={`/api/admin/orders/${encodeURIComponent(orderId)}`} back="/admin/orders" noun="Order">
+      {(o, reload) => (
+        <>
+          <Panel
+            title={o.orderId}
+            description={`Placed ${formatDate(o.createdAt, true)}`}
+            actions={
+              <Decide
+                url="/api/admin/orders"
+                subject={o.orderId}
+                options={(NEXT[o.status] ?? []).map((value) => ({
+                  value,
+                  label: value === 'cancelled' ? 'Cancel order' : `Mark ${humanize(value).toLowerCase()}`,
+                  destructive: value === 'cancelled',
+                }))}
+                body={(status) => ({ action: 'transition', orderId: o.orderId, status })}
+                noteKey="reason"
+                onDone={reload}
+              />
+            }
+          >
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge status={o.status} />
+              <StatusBadge status={o.paymentStatus} />
             </div>
-
-            <div className="mt-4 space-y-4">
-              {order.vendorPackages?.map((pkg, idx) => (
-                <div
-                  key={pkg.sellerId || idx}
-                  className="rounded-xl border border-border bg-background p-4"
-                >
-                  <div className="flex items-center justify-between border-b border-border pb-2 text-xs">
-                    <div>
-                      <span className="font-bold text-foreground">
-                        Package {idx + 1}: {pkg.sellerName}
-                      </span>
-                      <span className="ml-2 font-mono text-muted-foreground">({pkg.sellerId})</span>
-                    </div>
-                    <span className="rounded bg-secondary px-2 py-0.5 font-semibold text-[11px] uppercase">
-                      {pkg.deliveryMethod} · {pkg.estimatedDays}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 divide-y divide-border">
-                    {pkg.items.map((item, itemIdx) => {
-                      const title =
-                        typeof item.title === 'object' ? item.title.en : String(item.title);
-                      return (
-                        <div
-                          key={itemIdx}
-                          className="py-2.5 flex items-center justify-between text-xs"
-                        >
-                          <div>
-                            <div className="font-semibold text-foreground">{title}</div>
-                            {item.sku && (
-                              <div className="text-[11px] text-muted-foreground font-mono">
-                                SKU: {item.sku}
-                              </div>
-                            )}
-                            <div className="text-[11px] text-muted-foreground font-mono">
-                              Qty: {item.quantity} ×{' '}
-                              {formatMinorToCurrency(
-                                item.unitPrice.amountMinor,
-                                item.unitPrice.currency
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="font-mono font-bold text-foreground">
-                            {formatMinorToCurrency(
-                              item.lineTotal.amountMinor,
-                              item.lineTotal.currency
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-3 border-t border-border pt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+          </Panel>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel title="Customer and delivery">
+              <Facts
+                items={[
+                  [
+                    'Customer',
+                    <Link key="c" href={`/admin/customers/${encodeURIComponent(o.customer.id)}`} className="text-primary hover:underline">
+                      {o.customer.name}
+                    </Link>,
+                  ],
+                  ['Email', o.contactEmail ?? o.customer.email],
+                  [
+                    'Address',
+                    o.shippingAddress
+                      ? ['name', 'address', 'street', 'city', 'state', 'postalCode', 'country']
+                          .map((k) => o.shippingAddress?.[k])
+                          .filter(Boolean)
+                          .join(', ')
+                      : '-',
+                  ],
+                  ['Delivery', humanize(o.deliveryMethod)],
+                  ['Payment method', humanize(o.paymentMethod)],
+                ]}
+              />
+            </Panel>
+            <Panel title="Totals">
+              <Facts
+                items={[
+                  ['Items', money(o.itemsSubtotal)],
+                  [o.couponCode ? `Discount (${o.couponCode})` : 'Discount', money(o.discountTotal)],
+                  ['Shipping', money(o.shippingTotal)],
+                  ['Tax', money(o.taxTotal)],
+                  ['Total', money(o.grandTotal)],
+                ]}
+              />
+            </Panel>
+          </div>
+          {o.packages.map((p) => (
+            <Panel key={p.packageId} title={p.packageNumber} description={p.sellerName} actions={<StatusBadge status={p.status} />}>
+              <ul className="divide-y divide-border-subtle text-sm">
+                {o.items
+                  .filter((i) => i.packageId === p.packageId)
+                  .map((i) => (
+                    <li key={i.orderItemId} className="flex justify-between gap-3 py-2.5">
+                      <Link href={`/admin/products/${encodeURIComponent(i.productId)}`} className="min-w-0 hover:text-primary">
+                        {i.quantity} × {i.title}
+                      </Link>
+                      <span className="tabular-nums">{money(i.lineTotal)}</span>
+                    </li>
+                  ))}
+              </ul>
+              {p.trackingNumber && (
+                <p className="mt-2 text-xs text-fg-muted">
+                  {p.carrier} {p.trackingNumber}
+                </p>
+              )}
+            </Panel>
+          ))}
+          {(o.payments.length > 0 || o.refunds.length > 0 || o.returns.length > 0) && (
+            <Panel title="Payments, returns and refunds">
+              <ul className="space-y-2 text-sm">
+                {o.payments.map((p) => (
+                  <li key={p.paymentId} className="flex flex-wrap items-center gap-2">
+                    {p.provider} payment {money(p.amount)}
+                    {p.testMode && ' (test mode)'} <StatusBadge status={p.status} />
+                  </li>
+                ))}
+                {o.returns.map((r) => (
+                  <li key={r.returnId} className="flex flex-wrap items-center gap-2">
+                    <Link href="/admin/returns" className="text-primary hover:underline">
+                      Return
+                    </Link>
+                    {r.itemsSummary} <StatusBadge status={r.status} />
+                  </li>
+                ))}
+                {o.refunds.map((r) => (
+                  <li key={r.refundId} className="flex flex-wrap items-center gap-2">
+                    <Link href="/admin/refunds" className="text-primary hover:underline">
+                      Refund
+                    </Link>
+                    {money(r.amount)} <StatusBadge status={r.status} />
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel title="Timeline">
+              <ol className="space-y-2 text-sm">
+                {o.timeline.map((t, i) => (
+                  <li key={`${t.at}-${i}`} className="flex flex-wrap justify-between gap-2">
                     <span>
-                      Subtotal:{' '}
-                      {formatMinorToCurrency(pkg.subtotal.amountMinor, pkg.subtotal.currency)}
+                      {humanize(t.scope)}: {humanize(t.newStatus)} by {humanize(t.actorRole).toLowerCase()}
                     </span>
-                    <span>
-                      Shipping:{' '}
-                      {formatMinorToCurrency(pkg.shippingFee.amountMinor, pkg.shippingFee.currency)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
+                    <span className="text-xs text-fg-muted">{formatDate(t.at, true)}</span>
+                  </li>
+                ))}
+                {o.timeline.length === 0 && <li className="text-fg-muted">No status changes yet.</li>}
+              </ol>
+            </Panel>
+            <Notes order={o} reload={reload} />
           </div>
-
-          {/* Customer & Delivery Destination */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-              <MapPin className="h-5 w-5 text-primary" />
-              <h2 className="text-base font-bold text-foreground">
-                Delivery Destination & Customer
-              </h2>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
-              <div>
-                <span className="text-muted-foreground">Recipient Name</span>
-                <p className="font-semibold text-foreground mt-0.5">
-                  {order.shippingAddress.fullName}
-                </p>
-              </div>
-
-              <div>
-                <span className="text-muted-foreground">Contact Phone</span>
-                <p className="font-mono text-foreground mt-0.5">
-                  {order.shippingAddress.phoneNumber || 'N/A'}
-                </p>
-              </div>
-
-              <div className="sm:col-span-2">
-                <span className="text-muted-foreground">Shipping Street Address</span>
-                <p className="text-foreground mt-0.5">
-                  {order.shippingAddress.streetAddress}
-                  {order.shippingAddress.streetAddress2
-                    ? `, ${order.shippingAddress.streetAddress2}`
-                    : ''}
-                  , {order.shippingAddress.city}, {order.shippingAddress.stateOrProvince}{' '}
-                  {order.shippingAddress.postalCode}, {order.shippingAddress.countryCode}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Financial Summary & Timeline Notes */}
-        <div className="space-y-6">
-          {/* Financial Breakdown */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="text-base font-bold text-foreground">Financial Breakdown</h2>
-            <div className="mt-4 space-y-2 text-xs">
-              <div className="flex justify-between text-muted-foreground">
-                <span>Items Subtotal</span>
-                <span className="font-mono font-medium text-foreground">
-                  {formatMinorToCurrency(order.itemsSubtotal.amountMinor, order.currency)}
-                </span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Shipping Fees</span>
-                <span className="font-mono font-medium text-foreground">
-                  {formatMinorToCurrency(order.shippingTotal.amountMinor, order.currency)}
-                </span>
-              </div>
-              <div className="border-t border-border pt-2 flex justify-between font-bold text-sm text-foreground">
-                <span>Grand Total</span>
-                <span className="font-mono text-primary">
-                  {formatMinorToCurrency(order.grandTotal.amountMinor, order.currency)}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Timeline & Internal Compliance Notes */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="text-base font-bold text-foreground">Administrative Notes & Timeline</h2>
-
-            <div className="mt-4 space-y-3">
-              {order.trackingEvents?.map((evt, idx) => (
-                <div key={idx} className="border-l-2 border-primary/40 pl-3 text-xs">
-                  <div className="font-semibold text-foreground">{evt.status}</div>
-                  <div className="text-[11px] text-muted-foreground">{evt.description}</div>
-                  <div className="text-[10px] text-muted-foreground font-mono mt-0.5">
-                    {evt.timestamp}
-                  </div>
-                </div>
-              ))}
-
-              {customNotes.map((evt) => (
-                <div key={evt.id} className="border-l-2 border-amber-500 pl-3 text-xs">
-                  <div className="font-bold text-amber-600 dark:text-amber-400">
-                    {evt.actor} (Admin Note)
-                  </div>
-                  <div className="text-foreground mt-0.5">{evt.note}</div>
-                  <div className="text-[10px] text-muted-foreground font-mono mt-0.5">
-                    {new Date(evt.timestamp).toLocaleString()}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {canWrite && (
-              <form onSubmit={handleAddNote} className="mt-5 border-t border-border pt-4 text-xs">
-                <label className="font-medium text-foreground">Add Internal Oversight Note</label>
-                <textarea
-                  required
-                  value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  placeholder="Record carrier communication or customer resolution note..."
-                  rows={2}
-                  className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-foreground"
-                />
-                <div className="mt-2 flex justify-end">
-                  <Button type="submit" variant="primary" size="sm" disabled={submitting}>
-                    <Plus className="mr-1.5 h-3.5 w-3.5" />
-                    Record Note
-                  </Button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    </DetailPage>
   );
 }

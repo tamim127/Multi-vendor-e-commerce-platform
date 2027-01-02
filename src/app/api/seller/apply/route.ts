@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuth } from '@/server/auth/auth-middleware';
 import { submitSellerOnboardingApplication } from '@/server/seller/seller-service';
@@ -10,7 +10,7 @@ const ApplySellerSchema = z.object({
   storeName: z.string().min(2).max(255),
   storeSlug: z.string().min(2).max(255),
   storeDescription: z.string().min(10).max(4000),
-  businessInfo: z.record(z.unknown()).default({}),
+  businessInfo: z.record(z.string(), z.unknown()).default({}),
 });
 
 export async function POST(request: Request): Promise<NextResponse> {

@@ -1,59 +1,111 @@
 /**
- * ==============================================================================
- * SELLER DOMAIN — VIEWS & COMPONENTS UNIT TESTS
- * ==============================================================================
+ * SELLER CONSOLE — views read `/api/seller/*` for the signed-in store.
  */
 
 import * as React from 'react';
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n';
-import { SellerProvider } from '@/features/seller/context/seller-context';
+import { AuthProvider } from '@/features/auth';
+import { DEMO_CUSTOMER } from '@/domains/customer/fixtures/customer.fixture';
 import {
   SellerDashboardView,
-  SellerStoreView,
   SellerInventoryView,
   SellerOrdersView,
+  SellerStoreView,
 } from '@/features/seller';
+import { mockApi } from '../api-mock';
 
-function renderWithSellerProviders(ui: React.ReactElement) {
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => '/seller',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+const money = { amountMinor: 0, currency: 'USD' };
+
+beforeEach(() => {
+  mockApi({
+    '/api/customer/addresses': [],
+    '/api/seller/profile': {
+      id: 's1',
+      name: 'Acme Store',
+      slug: 'acme',
+      status: 'approved',
+      tagline: '',
+      description: 'A store',
+      memberships: [{ sellerId: 's1', sellerName: 'Acme Store', sellerSlug: 'acme', sellerStatus: 'approved', role: 'owner' }],
+    },
+    '/api/seller/products': [],
+    '/api/seller/orders': [],
+    '/api/seller/dashboard': {
+      store: { name: 'Acme Store', status: 'approved' },
+      last30Days: {
+        revenue: money,
+        totalOrders: 0,
+        pendingFulfillment: 0,
+        fulfilledPackages: 0,
+        activeListings: 0,
+        lowStockCount: 0,
+        buyBoxWins: 0,
+        dailyTrends: [],
+      },
+      estimatedCommission: money,
+      commissionBps: 1200,
+      awaitingShipment: 0,
+      recentOrders: [],
+      lowStock: [],
+    },
+    '/api/seller/analytics': {
+      totalRevenue: money,
+      estimatedCommission: money,
+      commissionRate: 0.12,
+      paidPackages: 0,
+      pendingPackages: 0,
+      activeListings: 0,
+      lowStockCount: 0,
+      salesTrend: [],
+    },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderView(ui: React.ReactElement) {
   return render(
     <I18nProvider defaultLocale="en">
-      <SellerProvider>{ui}</SellerProvider>
+      <AuthProvider
+        initialCustomer={{ ...DEMO_CUSTOMER, role: 'seller', sellerMemberships: [{ sellerId: 's1', sellerName: 'Acme Store', sellerSlug: 'acme', sellerStatus: 'approved', role: 'owner' }] } as never}
+      >
+        {ui}
+      </AuthProvider>
     </I18nProvider>
   );
 }
 
-describe('Seller Platform — Dashboard View', () => {
-  it('renders revenue counter and daily trends heading', () => {
-    renderWithSellerProviders(<SellerDashboardView />);
-    expect(screen.getByText(/Total Revenue/i)).toBeDefined();
-    expect(screen.getByText(/Sales & Revenue Trends/i)).toBeDefined();
+describe('Seller console views', () => {
+  it('shows revenue and the sales trend', async () => {
+    renderView(<SellerDashboardView />);
+    expect(await screen.findByText(/Sales trend/i)).toBeDefined();
+    expect(screen.getByText(/Revenue, 30 days/i)).toBeDefined();
   });
-});
 
-describe('Seller Platform — Store Settings View', () => {
-  it('renders store details, support email, and policy inputs', () => {
-    renderWithSellerProviders(<SellerStoreView />);
-    expect(screen.getByText(/Storefront Branding & Identity/i)).toBeDefined();
-    expect(screen.getByLabelText(/Customer Support Email \*/i)).toBeDefined();
+  it('fills store settings', async () => {
+    renderView(<SellerStoreView />);
+    expect(await screen.findByDisplayValue('Acme Store')).toBeDefined();
+    expect(screen.getByText(/Storefront branding and identity/i)).toBeDefined();
   });
-});
 
-describe('Seller Platform — Inventory Matrix View', () => {
-  it('renders inventory filter buttons and SKU matrix table', () => {
-    renderWithSellerProviders(<SellerInventoryView />);
-    expect(screen.getByPlaceholderText(/Search inventory by product title or SKU/i)).toBeDefined();
-    expect(screen.getByText(/All SKUs/i)).toBeDefined();
+  it('offers inventory search', async () => {
+    renderView(<SellerInventoryView />);
+    expect(await screen.findByPlaceholderText(/Search/i)).toBeDefined();
   });
-});
 
-describe('Seller Platform — Orders Management View', () => {
-  it('renders order filter tabs and packages list', () => {
-    renderWithSellerProviders(<SellerOrdersView />);
-    expect(
-      screen.getByPlaceholderText(/Search by Package ID, Order ID, or Customer Name/i)
-    ).toBeDefined();
-    expect(screen.getByText(/Package & Order/i)).toBeDefined();
+  it('offers order search', async () => {
+    renderView(<SellerOrdersView />);
+    expect(await screen.findByPlaceholderText(/Search/i)).toBeDefined();
   });
 });

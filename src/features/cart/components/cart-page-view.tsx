@@ -161,10 +161,10 @@ export function CartPageView(): React.JSX.Element {
                   return (
                     <div
                       key={item.id}
-                      className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between"
+                      className="py-4 first:pt-0 last:pb-0 flex flex-col md:flex-row gap-4 items-start md:items-center justify-between"
                     >
                       {/* Product Thumbnail & Metadata */}
-                      <div className="flex items-start gap-4 flex-1 min-w-0">
+                      <div className="flex w-full items-start gap-4 min-w-0 md:w-auto md:flex-1">
                         <div className="relative size-20 shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-surface-subtle">
                           {item.imageUrl ? (
                             <Image
@@ -212,7 +212,7 @@ export function CartPageView(): React.JSX.Element {
                       </div>
 
                       {/* Quantity Controls & Line Total */}
-                      <div className="flex items-center justify-between w-full sm:w-auto sm:justify-end gap-6 pt-2 sm:pt-0 border-t sm:border-0 border-border-subtle">
+                      <div className="flex flex-wrap items-center justify-between w-full md:w-auto md:justify-end gap-x-6 gap-y-2 pt-2 md:pt-0 border-t md:border-0 border-border-subtle">
                         <div className="flex items-center gap-2">
                           <QuantityControl
                             value={item.quantity}
@@ -304,7 +304,7 @@ export function CartPageView(): React.JSX.Element {
                 <Button
                   variant="primary"
                   size="lg"
-                  className="w-full font-black rounded-full bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 hover:brightness-110 shadow-lg shadow-amber-500/20 cursor-pointer py-3.5 transition-all"
+                  className="w-full font-black rounded-full theme-gold-gradient text-fg-primary hover:brightness-110 shadow-lg shadow-amber-500/20 cursor-pointer py-3.5 transition-all"
                 >
                   <Lock className="size-4" />
                   <span>{t('cart.proceedToCheckout')}</span>
@@ -317,15 +317,15 @@ export function CartPageView(): React.JSX.Element {
             <div className="border-t border-border-subtle pt-4 space-y-2.5 text-xs text-fg-muted">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="size-4 text-success shrink-0" />
-                <span>Marketplace Buyer Protection guarantee</span>
+                <span>Sold by approved marketplace stores</span>
               </div>
               <div className="flex items-center gap-2">
                 <RotateCcw className="size-4 text-primary shrink-0" />
-                <span>30-day effortless returns on eligible items</span>
+                <span>30-day returns from delivery</span>
               </div>
               <div className="flex items-center gap-2">
                 <Lock className="size-4 text-fg-subtle shrink-0" />
-                <span>All transactions encrypted and verified</span>
+                <span>Taxes and discounts are shown at checkout</span>
               </div>
             </div>
           </div>

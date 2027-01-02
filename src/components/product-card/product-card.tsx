@@ -108,11 +108,11 @@ export function ProductCard({
     <Card
       interactive
       className={cn(
-        'group relative flex overflow-hidden rounded-[26px] border border-slate-100/90 bg-white text-slate-900',
-        'shadow-[0_4px_20px_rgba(0,0,0,0.03)] hover:shadow-[0_16px_36px_rgba(0,0,0,0.08)] hover:border-slate-200/80 hover:-translate-y-1 transition-all duration-300',
+        'group relative flex overflow-hidden rounded-2xl border border-border-subtle bg-surface text-fg-primary',
+        'shadow-(--shadow-soft) hover:shadow-(--shadow-lift) hover:border-accent/50 hover:-translate-y-1.5 transition-all duration-300 ease-out-expo',
         isHorizontal ? 'flex-col sm:flex-row items-stretch' : 'flex-col justify-between h-full',
-        isSponsored && 'ring-1 ring-primary/20 bg-slate-50/30',
-        isEditorial && 'p-1 bg-white shadow-sm',
+        isSponsored && 'ring-1 ring-primary/20 bg-surface-muted/30',
+        isEditorial && 'p-1 bg-surface',
         isUnavailable && 'opacity-75 grayscale-25',
         className
       )}
@@ -133,7 +133,7 @@ export function ProductCard({
         />
 
         {/* Media Section */}
-        <div className={cn(isHorizontal ? 'w-full sm:w-56 shrink-0 relative z-1' : 'relative z-1')}>
+        <div className={cn(isHorizontal ? 'pointer-events-none w-full sm:w-56 shrink-0 relative z-1' : 'pointer-events-none relative z-1')}>
           <ProductCardMedia
             product={product}
             aspectRatio={aspectRatio}
@@ -194,8 +194,8 @@ export function ProductCard({
           )}
 
           {/* Pricing & Offers Guidance + Pill Quick Action */}
-          <div className="pt-2.5 border-t border-slate-100/90 mt-auto flex items-center justify-between gap-2">
-            <div className="flex-1 min-w-0">
+          <div className="pt-2.5 border-t border-border-subtle mt-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex-1 min-w-fit">
               <ProductCardPrice
                 lowestPriceFormatted={lowestPriceFormatted}
                 compareAtPriceFormatted={compareAtPriceFormatted}

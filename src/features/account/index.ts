@@ -14,3 +14,4 @@ export { OrdersPageView } from './components/orders-page-view';
 export { OrderDetailView } from './components/order-detail-view';
 export type { OrderDetailViewProps } from './components/order-detail-view';
 export { SettingsPageView } from './components/settings-page-view';
+export { ReturnsPageView } from './components/returns-page-view';

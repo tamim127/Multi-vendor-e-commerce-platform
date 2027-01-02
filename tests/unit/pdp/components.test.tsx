@@ -89,7 +89,7 @@ describe('Phase 2D: PDP Component Suite', () => {
     expect(screen.getByText(/in stock/i)).toBeDefined();
   });
 
-  it('renders PdpSellerOffers with competing vendors and disclaimer', () => {
+  it('renders PdpSellerOffers with competing vendors', () => {
     const handleSelectOffer = vi.fn();
     renderWithI18n(
       <PdpSellerOffers
@@ -100,10 +100,9 @@ describe('Phase 2D: PDP Component Suite', () => {
     );
 
     expect(screen.getByText(/other sellers on marketplace/i)).toBeDefined();
-    expect(screen.getByText(/demonstration fixture data/i)).toBeDefined();
   });
 
-  it('renders PdpPurchasePanel with stepper and captures intent', () => {
+  it('renders PdpPurchasePanel with stepper and reports the add-to-cart intent', () => {
     const handleIntent = vi.fn();
     const handleQuantity = vi.fn();
 
@@ -125,12 +124,6 @@ describe('Phase 2D: PDP Component Suite', () => {
     fireEvent.click(addToCartBtn);
 
     expect(handleIntent).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/purchase intent captured/i)).toBeDefined();
-
-    // Close modal
-    const closeBtn = screen.getByRole('button', { name: /got it/i });
-    fireEvent.click(closeBtn);
-    expect(screen.queryByText(/purchase intent captured/i)).toBeNull();
   });
 
   it('renders PdpTabs with Overview, Specs, Reviews, and Q&A', () => {

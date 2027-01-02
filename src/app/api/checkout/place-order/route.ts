@@ -8,7 +8,7 @@ import {
   completeIdempotencyRecord,
   failIdempotencyRecord,
 } from '@/server/db/idempotency-service';
-import { checkRateLimit } from '@/server/security/rate-limiter';
+import { enforceRateLimit } from '@/server/commerce/public-request';
 import { applySecurityHeaders } from '@/server/security/headers';
 import { ConflictError, handleApiError, readJsonBody, ValidationError } from '@/server/security/http';
 
@@ -31,23 +31,15 @@ const PlaceOrderSchema = z.object({
   deliveryMethod: z.enum(['standard', 'express']).default('standard'),
   paymentMethod: z.enum(['credit_card', 'bank_transfer']).default('credit_card'),
   idempotencyKey: z.string().min(8).max(128).optional(),
+  couponCode: z.string().trim().min(2).max(64).optional(),
 });
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const rate = checkRateLimit(request, { maxRequests: 20, windowSeconds: 60, prefix: 'checkout_place' });
-  if (!rate.isAllowed) {
-    return applySecurityHeaders(
-      NextResponse.json(
-        { success: false, error: 'Too Many Requests', retryAfter: rate.resetSeconds },
-        { status: 429 }
-      )
-    );
-  }
-
   let idemRecordId: string | null = null;
 
   try {
     const auth = await requireAuth(request);
+    await enforceRateLimit(request, 'checkout_place', 20, 60, auth.customer.id);
     const body = await readJsonBody(request, 65536);
     const parsed = PlaceOrderSchema.safeParse(body);
 
@@ -74,6 +66,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         addressId: parsed.data.addressId || null,
         deliveryMethod: parsed.data.deliveryMethod,
         paymentMethod: parsed.data.paymentMethod,
+        couponCode: parsed.data.couponCode?.toUpperCase() || null,
       },
       ttlSeconds: 86400,
     });
@@ -102,6 +95,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       deliveryMethod: parsed.data.deliveryMethod,
       paymentMethod: parsed.data.paymentMethod,
       idempotencyKey: rawIdemKey.trim(),
+      couponCode: parsed.data.couponCode,
+      contactEmail: parsed.data.contact.email,
     });
 
     const fullOrder = await getCustomerOrderById(auth.customer.id, placed.orderId);
@@ -115,6 +110,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         paymentStatus: placed.paymentStatus,
         paymentGatewayVerified: false,
         fulfillmentStatus: placed.fulfillmentStatus,
+        discountTotalMinor: placed.discountTotalMinor,
+        couponCode: placed.couponCode,
         grandTotalMinor: placed.grandTotalMinor,
         currency: placed.currency,
         packages: placed.packages,

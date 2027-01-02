@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type pg from 'pg';
 import { getTestPool } from './test-helper';
@@ -7,7 +8,7 @@ import { importCatalog } from '@/server/catalog/importer';
 describe('DataLoaders PostgreSQL Batching Integration Tests', () => {
   let pool: pg.Pool;
 
-  const sampleProducts: any[] = [
+  const sampleProducts: DbRow[] = [
     {
       id: 'prod-dl-test-001',
       slug: 'dl-test-product-1',
@@ -49,7 +50,7 @@ describe('DataLoaders PostgreSQL Batching Integration Tests', () => {
     },
   ];
 
-  const sampleOffers: any[] = [
+  const sampleOffers: DbRow[] = [
     {
       id: 'off-dl-test-001',
       productId: 'prod-dl-test-001',

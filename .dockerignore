@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.pgdata
+.env
+.env.*
+!.env.example
+coverage
+playwright-report
+test-results
+tests
+*.bat
+*.log

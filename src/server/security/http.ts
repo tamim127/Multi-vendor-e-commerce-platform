@@ -4,76 +4,47 @@ import { extractOrGenerateCorrelationId } from '@/lib/observability/request-cont
 import { appLogger } from '@/lib/observability/logger';
 import { sanitizeDbError } from '@/server/db/client';
 
-export class AppError extends Error {
-  constructor(
-    message: string,
-    public readonly statusCode: number = 500,
-    public readonly code: string = 'INTERNAL_ERROR',
-    public readonly details?: unknown
-  ) {
-    super(message);
-    this.name = 'AppError';
-  }
-}
+import {
+  AppError,
+  PayloadTooLargeError,
+  RateLimitError,
+  ValidationError,
+} from './errors';
 
-export class ValidationError extends AppError {
-  constructor(message = 'Validation failed', details?: unknown) {
-    super(message, 400, 'VALIDATION_ERROR', details);
-  }
-}
+export * from './errors';
 
-export class PayloadTooLargeError extends AppError {
-  constructor(maxBytes: number) {
-    super(`Request payload exceeds maximum size of ${maxBytes} bytes.`, 413, 'PAYLOAD_TOO_LARGE');
+async function readTextBounded(request: Request, maxBytes: number): Promise<string> {
+  if (Number(request.headers.get('content-length')) > maxBytes) {
+    throw new PayloadTooLargeError(maxBytes);
   }
-}
+  if (!request.body) return '';
 
-export class UnauthorizedError extends AppError {
-  constructor(message = 'Authentication is required to access this resource.') {
-    super(message, 401, 'UNAUTHORIZED');
+  // Count while streaming: a chunked request has no content-length to check up front.
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new PayloadTooLargeError(maxBytes);
+    }
+    chunks.push(value);
   }
-}
-
-export class ForbiddenError extends AppError {
-  constructor(message = 'You do not have permission to perform this action.') {
-    super(message, 403, 'FORBIDDEN');
-  }
-}
-
-export class NotFoundError extends AppError {
-  constructor(message = 'Requested resource was not found.') {
-    super(message, 404, 'NOT_FOUND');
-  }
-}
-
-export class ConflictError extends AppError {
-  constructor(message = 'Resource conflict detected.', details?: unknown) {
-    super(message, 409, 'CONFLICT', details);
-  }
-}
-
-export class DatabaseUnavailableError extends AppError {
-  constructor(message = 'Database service is temporarily unavailable.') {
-    super(message, 503, 'DATABASE_UNAVAILABLE');
-  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /**
  * Reads and parses JSON body with strict maximum payload byte restriction.
+ * The cap also bounds the Zod 3 array-error memory advisory (GHSA-mrhx-c7xc-m3w5).
  */
 export async function readJsonBody<T = Record<string, unknown>>(
   request: Request,
-  maxBytes = 1_048_576
+  maxBytes = 262_144
 ): Promise<T> {
-  const contentLength = request.headers.get('content-length');
-  if (contentLength && Number(contentLength) > maxBytes) {
-    throw new PayloadTooLargeError(maxBytes);
-  }
-
-  const rawText = await request.text();
-  if (Buffer.byteLength(rawText, 'utf8') > maxBytes) {
-    throw new PayloadTooLargeError(maxBytes);
-  }
+  const rawText = await readTextBounded(request, maxBytes);
 
   if (!rawText.trim()) {
     return {} as T;
@@ -109,6 +80,26 @@ export function apiSuccess<T>(
   return applySecurityHeaders(response);
 }
 
+/** Maps constraint and input SQLSTATEs (raw or wrapped by dbQuery) to client errors. */
+function clientDbError(error: unknown): AppError | null {
+  if (!(error instanceof Error)) return null;
+  const code =
+    (error as { code?: string }).code ?? /^Database error \[(\w{5})\]/.exec(error.message)?.[1];
+  switch (code) {
+    case '23505':
+      return new AppError('A record with these details already exists.', 409, 'CONFLICT');
+    case '23503':
+      return new AppError('A referenced record does not exist.', 400, 'VALIDATION_ERROR');
+    case '23514':
+    case '22001':
+    case '22003':
+    case '22P02':
+      return new AppError('The request contains an invalid value.', 400, 'VALIDATION_ERROR');
+    default:
+      return null;
+  }
+}
+
 /**
  * Serializes any thrown error into a safe, redacted API error contract.
  */
@@ -134,7 +125,15 @@ export function handleApiError(request: Request, error: unknown, contextName: st
     );
     res.headers.set('x-correlation-id', correlationId);
     res.headers.set('Cache-Control', 'no-store');
+    if (error instanceof RateLimitError) {
+      res.headers.set('Retry-After', String(error.retryAfterSeconds));
+    }
     return applySecurityHeaders(res);
+  }
+
+  const dbError = clientDbError(error);
+  if (dbError) {
+    return handleApiError(request, dbError, contextName);
   }
 
   // Map raw DB / connection errors safely without leaking passwords or stack internals

@@ -1,3 +1,5 @@
+import type { DbRow } from '@/server/db/client';
+import type { CurrencyCode } from '@/lib/i18n/types';
 import DataLoader from 'dataloader';
 import type pg from 'pg';
 import { queryDb, getDbPool } from '@/server/db/client';
@@ -15,7 +17,7 @@ export interface AppDataLoaders {
   sellerOffersByProductId: DataLoader<string, SellerOffer[]>;
 }
 
-export function mapRowToProduct(row: any): Product {
+export function mapRowToProduct(row: DbRow): Product {
   const titleEn = row.title_en || 'Marketplace Product';
   const primaryMedia = row.primary_image_url
     ? [
@@ -29,7 +31,10 @@ export function mapRowToProduct(row: any): Product {
         },
       ]
     : [];
-  const galleryMedia = (row.gallery_images || []).map((url: string, i: number) => ({
+  const galleryMedia = (row.gallery_images || [])
+    // The imported dataset lists placeholder videos alongside images; they are not images.
+    .filter((url: string) => !url.endsWith('.mp4'))
+    .map((url: string, i: number) => ({
     id: `m${i + 2}`,
     type: 'image' as const,
     url,
@@ -90,7 +95,7 @@ export function mapRowToProduct(row: any): Product {
   };
 }
 
-export function mapRowToOffer(row: any): SellerOffer {
+export function mapRowToOffer(row: DbRow): SellerOffer {
   return {
     offerId: row.id,
     productId: row.product_id,
@@ -105,24 +110,24 @@ export function mapRowToOffer(row: any): SellerOffer {
     },
     price: {
       amountMinor: Number(row.price_minor),
-      currency: (row.currency || 'USD') as any,
+      currency: (row.currency || 'USD') as CurrencyCode,
     },
     compareAtPrice: row.compare_at_price_minor
       ? {
           amountMinor: Number(row.compare_at_price_minor),
-          currency: (row.currency || 'USD') as any,
+          currency: (row.currency || 'USD') as CurrencyCode,
         }
       : undefined,
     inventory: {
       state: row.inventory_state || (row.stock_quantity > 0 ? 'in_stock' : 'out_of_stock'),
-      quantityAvailable: Number(row.stock_quantity),
+      quantityAvailable: Math.max(0, Number(row.stock_quantity) - Number(row.reserved_quantity || 0)),
     },
     condition: row.condition || 'new',
     fulfillmentType: row.fulfillment_type || 'marketplace_fulfilled',
     shippingEstimate: {
       isFreeShipping: Boolean(row.is_free_shipping),
       shippingCost: row.shipping_cost_minor
-        ? { amountMinor: Number(row.shipping_cost_minor), currency: (row.currency || 'USD') as any }
+        ? { amountMinor: Number(row.shipping_cost_minor), currency: (row.currency || 'USD') as CurrencyCode }
         : undefined,
       minDays: Number(row.min_delivery_days) || 3,
       maxDays: Number(row.max_delivery_days) || 5,
@@ -132,7 +137,7 @@ export function mapRowToOffer(row: any): SellerOffer {
   };
 }
 
-export function mapRowToCategory(row: any): Category {
+export function mapRowToCategory(row: DbRow): Category {
   return {
     id: row.id,
     parentId: row.parent_id || null,
@@ -153,7 +158,7 @@ export function mapRowToCategory(row: any): Category {
   };
 }
 
-export function mapRowToBrand(row: any): Brand {
+export function mapRowToBrand(row: DbRow): Brand {
   return {
     id: row.id,
     name: row.name,
@@ -173,7 +178,7 @@ export function createDataLoaders(pool?: pg.Pool): AppDataLoaders {
   // 1. Product by ID Loader
   const productById = new DataLoader<string, Product | null>(async (ids) => {
     try {
-      const res = await queryDb<any>(
+      const res = await queryDb<DbRow>(
         `SELECT p.*, b.name as brand_name, b.slug as brand_slug
          FROM products p
          LEFT JOIN brands b ON p.brand_id = b.id
@@ -191,7 +196,7 @@ export function createDataLoaders(pool?: pg.Pool): AppDataLoaders {
   // 2. Product by Slug Loader
   const productBySlug = new DataLoader<string, Product | null>(async (slugs) => {
     try {
-      const res = await queryDb<any>(
+      const res = await queryDb<DbRow>(
         `SELECT p.*, b.name as brand_name, b.slug as brand_slug
          FROM products p
          LEFT JOIN brands b ON p.brand_id = b.id
@@ -209,7 +214,7 @@ export function createDataLoaders(pool?: pg.Pool): AppDataLoaders {
   // 3. Category by ID Loader
   const categoryById = new DataLoader<string, Category | null>(async (ids) => {
     try {
-      const res = await queryDb<any>(
+      const res = await queryDb<DbRow>(
         'SELECT * FROM categories WHERE id = ANY($1);',
         [ids as string[]],
         targetPool
@@ -224,7 +229,7 @@ export function createDataLoaders(pool?: pg.Pool): AppDataLoaders {
   // 4. Brand by ID Loader
   const brandById = new DataLoader<string, Brand | null>(async (ids) => {
     try {
-      const res = await queryDb<any>(
+      const res = await queryDb<DbRow>(
         'SELECT * FROM brands WHERE id = ANY($1);',
         [ids as string[]],
         targetPool
@@ -239,7 +244,7 @@ export function createDataLoaders(pool?: pg.Pool): AppDataLoaders {
   // 5. Multi-Vendor Offers by Product ID Loader (One-to-Many batched query)
   const sellerOffersByProductId = new DataLoader<string, SellerOffer[]>(async (productIds) => {
     try {
-      const res = await queryDb<any>(
+      const res = await queryDb<DbRow>(
         'SELECT * FROM seller_offers WHERE product_id = ANY($1) ORDER BY price_minor ASC;',
         [productIds as string[]],
         targetPool

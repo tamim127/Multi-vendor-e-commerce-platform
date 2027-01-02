@@ -1,3 +1,4 @@
+import type { DbRow } from '@/server/db/client';
 import crypto from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { closeDbPool, getDbPool } from '@/server/db/client';
@@ -254,7 +255,7 @@ describe('Phase 8B: HTTP Auth, Sessions, CSRF, & RBAC PostgreSQL Integration Tes
       })
     );
     const listAJson = await listARes.json();
-    expect(listAJson.data.some((a: any) => a.id === bobAddressId)).toBe(false);
+    expect(listAJson.data.some((a: DbRow) => a.id === bobAddressId)).toBe(false);
 
     const delRes = await deleteAddressRoute(
       new Request(`http://localhost:3000/api/customer/addresses/${bobAddressId}`, {

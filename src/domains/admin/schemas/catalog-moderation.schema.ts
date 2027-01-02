@@ -43,8 +43,8 @@ export const ProductModerationRecordSchema: z.ZodType<ProductModerationRecord> =
 
 export const CategoryAdminInputSchema: z.ZodType<CategoryAdminInput> = z.object({
   slug: z.string().min(2),
-  name: z.record(z.string()),
-  description: z.record(z.string()).optional(),
+  name: z.record(z.string(), z.string()),
+  description: z.record(z.string(), z.string()).optional(),
   parentId: z.string().nullable(),
   isActive: z.boolean(),
   isFeatured: z.boolean().optional(),

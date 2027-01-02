@@ -1,30 +1,18 @@
 import { NextResponse } from 'next/server';
+import { appLogger } from '@/lib/observability/logger';
 import { LoginSchema } from '@/domains/customer/schemas/auth.schema';
 import { GUEST_CART_COOKIE_NAME, loginCustomer } from '@/server/auth/session-service';
 import { attachAuthCookies, getCookieValue } from '@/server/auth/auth-middleware';
 import { mergeGuestCartIntoCustomerCart } from '@/server/commerce/cart-service';
-import { checkRateLimit, extractClientIp } from '@/server/security/rate-limiter';
+import { enforceRateLimit, extractClientIp } from '@/server/security/rate-limiter';
 import { applySecurityHeaders } from '@/server/security/headers';
 import { handleApiError, readJsonBody, ValidationError } from '@/server/security/http';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const rate = checkRateLimit(request, { maxRequests: 10, windowSeconds: 60, prefix: 'auth_login' });
-  if (!rate.isAllowed) {
-    return applySecurityHeaders(
-      NextResponse.json(
-        {
-          success: false,
-          error: 'Too Many Login Attempts',
-          message: `Too many login attempts detected. Please wait ${rate.resetSeconds} seconds before trying again.`,
-        },
-        { status: 429 }
-      )
-    );
-  }
-
   try {
+    const rate = await enforceRateLimit(request, { name: 'auth_login', maxRequests: 10, windowSeconds: 60 });
     const body = await readJsonBody(request, 32768);
     const parsed = LoginSchema.safeParse(body);
 
@@ -37,10 +25,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       ipAddress: extractClientIp(request),
     });
 
-    // Merge guest cart into customer persistent cart on login
+    // Merge the guest cart; a failure here must not fail a session that already exists
     const guestCartToken = getCookieValue(request, GUEST_CART_COOKIE_NAME);
     if (guestCartToken) {
-      await mergeGuestCartIntoCustomerCart(guestCartToken, result.customer.id);
+      await mergeGuestCartIntoCustomerCart(guestCartToken, result.customer.id).catch((err) =>
+        appLogger.error('Guest cart merge failed', { userId: result.customer.id }, err)
+      );
     }
 
     const response = NextResponse.json({

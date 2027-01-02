@@ -11,7 +11,8 @@ import * as React from 'react';
 import { X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge/badge';
 import { Button } from '@/components/ui/button/button';
-import { MOCK_BRANDS, MOCK_CATEGORIES } from '@/domains/catalog/fixtures';
+import { MOCK_BRANDS } from '@/domains/catalog/fixtures/brands.fixture';
+import { MOCK_CATEGORIES } from '@/domains/catalog/fixtures/categories.fixture';
 import type { CatalogQueryParams } from '@/domains/catalog/types/query';
 import { formatMoneyMinor } from '@/domains/catalog/utils/money';
 import { useI18n } from '@/lib/i18n';
@@ -97,7 +98,7 @@ export function PlpActiveFilters({
           className="gap-1.5 py-1 px-2.5 text-xs bg-surface border-border-subtle"
         >
           <span>
-            {t('plp.searchQueryLabel')}: &ldquo;{params.query}&rdquo;
+            {t('plp.searchQueryLabel', { query: params.query ?? '' })}
           </span>
           {onRemoveQuery && (
             <button

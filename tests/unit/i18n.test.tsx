@@ -133,7 +133,7 @@ describe('Phase 1F: Internationalization, Localization & RTL Foundation', () => 
 
     it('interpolates parameters correctly', () => {
       const text = getTranslation('en', 'announcement.defaultMessage');
-      expect(text).toContain('150');
+      expect(text).toContain('30');
     });
   });
 

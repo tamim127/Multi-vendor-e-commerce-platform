@@ -1,9 +1,11 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import '../styles/globals.css';
 import { fontVariablesClass } from '../styles/typography';
 import { ThemeProvider, themeInitScript } from '../lib/theme';
 import { I18nProvider, i18nInitScript } from '../lib/i18n';
 import { QueryProvider } from '../lib/query';
+import { MotionProvider } from '@/components/motion/motion-provider';
+import { Toaster } from '@/components/ui/toast/toaster';
 import { AuthProvider } from '@/features/auth';
 import { WishlistProvider } from '@/features/wishlist';
 import { RecentlyViewedProvider } from '@/features/recently-viewed';
@@ -14,8 +16,15 @@ import { AIAssistantProvider, AIAssistantWidget, AIAssistantModal } from '@/feat
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env['NEXT_PUBLIC_APP_URL'] || 'http://localhost:3000'),
-  title: 'Enterprise Multi-Vendor Marketplace',
-  description: 'World-Class Global Multi-Vendor E-Commerce Marketplace Platform',
+  title: 'Aureon Marketplace',
+  description: 'Shop verified independent merchants on Aureon, a multi-vendor marketplace.',
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#fbfaf8' },
+    { media: '(prefers-color-scheme: dark)', color: '#0b0a0c' },
+  ],
 };
 
 export default function RootLayout({
@@ -40,9 +49,12 @@ export default function RootLayout({
                       <SellerProvider>
                         <AdminProvider>
                           <AIAssistantProvider>
-                            {children}
-                            <AIAssistantWidget />
-                            <AIAssistantModal />
+                            <MotionProvider>
+                              {children}
+                              <AIAssistantWidget />
+                              <AIAssistantModal />
+                              <Toaster />
+                            </MotionProvider>
                           </AIAssistantProvider>
                         </AdminProvider>
                       </SellerProvider>

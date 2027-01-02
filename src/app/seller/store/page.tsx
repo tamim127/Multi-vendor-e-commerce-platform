@@ -3,13 +3,13 @@ import type { Metadata } from 'next';
 import { SellerLayout, SellerStoreView } from '@/features/seller';
 
 export const metadata: Metadata = {
-  title: 'Store Settings | Marketplace Seller Central',
-  description: 'Manage storefront identity, policies, and support contact information.',
+  title: 'Store settings | Aureon Seller Console',
+  description: 'How your store appears to buyers.',
 };
 
-export default function SellerStorePage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <SellerLayout>
+    <SellerLayout title="Store settings" subtitle="How your store appears to buyers.">
       <SellerStoreView />
     </SellerLayout>
   );

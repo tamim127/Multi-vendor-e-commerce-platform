@@ -1,21 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminOrdersView } from '@/features/admin';
+import { AdminLayout, AdminOrdersView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Order Supervision | Admin Platform',
-  description: 'Oversee multi-vendor orders, fulfillment status, and split shipment packages.',
+  title: 'Orders | Aureon Admin',
+  description: 'Every order on the marketplace.',
 };
 
-export default function AdminOrdersPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="orders:read">
-      <AdminLayout
-        title="Order Supervision & Fulfillment"
-        subtitle="Monitor multi-vendor customer orders, shipping addresses, and package dispatch statuses."
-      >
-        <AdminOrdersView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Orders" subtitle="Every order on the marketplace.">
+      <AdminOrdersView />
+    </AdminLayout>
   );
 }

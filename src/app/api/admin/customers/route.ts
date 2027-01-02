@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminPermission } from '@/server/auth/auth-middleware';
 import { listAdminCustomers, moderateCustomer } from '@/server/admin/admin-service';

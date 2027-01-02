@@ -7,7 +7,7 @@
  */
 
 import type pg from 'pg';
-import { checkDatabaseHealth } from '@/server/db/client';
+import { checkDatabaseHealth, getDbPool } from '@/server/db/client';
 import { isServerShuttingDown } from '@/server/db/shutdown';
 
 export interface SystemHealthReport {
@@ -71,17 +71,31 @@ export async function checkSystemReadiness(
     return cachedReadiness.result;
   }
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const dbProbe = await Promise.race([
       checkDatabaseHealth(customPool),
-      new Promise<{ isHealthy: boolean; latencyMs: number; error: string }>((resolve) =>
-        setTimeout(() => resolve({ isHealthy: false, latencyMs: 2000, error: 'Database readiness probe timed out' }), 2000)
-      ),
+      new Promise<{ isHealthy: boolean; latencyMs: number; error: string }>((resolve) => {
+        timer = setTimeout(
+          () => resolve({ isHealthy: false, latencyMs: 2000, error: 'Database readiness probe timed out' }),
+          2000
+        );
+      }),
     ]);
 
-    const result = dbProbe.isHealthy
+    let result: { ready: boolean; reason?: string; latencyMs?: number } = dbProbe.isHealthy
       ? { ready: true, latencyMs: dbProbe.latencyMs }
       : { ready: false, reason: 'PostgreSQL dependency unavailable', latencyMs: dbProbe.latencyMs };
+
+    // Do not send traffic to an instance whose database has not been migrated.
+    if (result.ready) {
+      const schema = await (customPool || getDbPool()).query(
+        "SELECT to_regclass('public.rate_limit_buckets') AS required_table;"
+      );
+      if (schema.rows[0]?.required_table === null) {
+        result = { ready: false, reason: 'Database migrations are pending', latencyMs: dbProbe.latencyMs };
+      }
+    }
 
     if (!customPool) {
       cachedReadiness = { timestamp: Date.now(), result };
@@ -89,6 +103,8 @@ export async function checkSystemReadiness(
     return result;
   } catch {
     return { ready: false, reason: 'PostgreSQL readiness check failed' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

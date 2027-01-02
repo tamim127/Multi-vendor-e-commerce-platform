@@ -20,162 +20,96 @@ export const primaryNavigationLinks: NavigationItem[] = [
   { id: 'stores', label: 'Verified Stores', href: '/stores' },
 ];
 
+// Slugs must exist in the seeded category tree (domains/catalog/fixtures/categories.fixture).
 export const defaultMegaMenuCategories: MegaMenuCategory[] = [
   {
     id: 'electronics',
-    label: 'Electronics & Devices',
-    href: '/categories/electronics',
+    label: 'Electronics',
+    href: '/products?category=electronics',
     icon: 'laptop',
     badge: 'Popular',
     columns: [
       {
         id: 'computing',
-        title: 'Computers & Tablets',
+        title: 'Computers',
         items: [
-          { id: 'laptops', label: 'Performance Laptops', href: '/categories/laptops' },
-          { id: 'desktops', label: 'Desktop Workstations', href: '/categories/desktops' },
-          { id: 'monitors', label: 'Monitors & Displays', href: '/categories/monitors' },
-          { id: 'storage', label: 'External Storage & SSDs', href: '/categories/storage' },
+          { id: 'computers-laptops', label: 'Computers & Laptops', href: '/products?category=computers-laptops' },
+          { id: 'laptops', label: 'Laptops', href: '/products?category=laptops' },
+          { id: 'ultraportable-laptops', label: 'Ultraportables', href: '/products?category=ultraportable-laptops' },
+          { id: 'workstation-ultrabooks', label: 'Workstation Ultrabooks', href: '/products?category=workstation-ultrabooks' },
         ],
       },
       {
-        id: 'mobile-audio',
-        title: 'Smartphones & Audio',
+        id: 'audio',
+        title: 'Audio',
         items: [
-          { id: 'smartphones', label: 'Flagship Smartphones', href: '/categories/smartphones' },
-          { id: 'headphones', label: 'Noise-Canceling Headphones', href: '/categories/headphones' },
-          { id: 'earbuds', label: 'Wireless Earbuds', href: '/categories/earbuds' },
-          { id: 'speakers', label: 'Smart Speakers', href: '/categories/speakers' },
+          { id: 'audio-headphones', label: 'Audio & Headphones', href: '/products?category=audio-headphones' },
+          { id: 'wireless-headphones', label: 'Wireless Headphones', href: '/products?category=wireless-headphones' },
+          { id: 'noise-cancelling-headphones', label: 'Noise Cancelling', href: '/products?category=noise-cancelling-headphones' },
         ],
       },
       {
-        id: 'wearables-smart-home',
-        title: 'Wearables & Smart Home',
+        id: 'displays-mobile',
+        title: 'Displays & Mobile',
         items: [
-          {
-            id: 'smartwatches',
-            label: 'Smartwatches & Trackers',
-            href: '/categories/smartwatches',
-          },
-          {
-            id: 'security-cameras',
-            label: 'Security & Surveillance',
-            href: '/categories/security',
-          },
-          { id: 'lighting', label: 'Smart Lighting & Sensors', href: '/categories/lighting' },
+          { id: 'monitors-displays', label: 'Monitors & Displays', href: '/products?category=monitors-displays' },
+          { id: 'curved-gaming-monitors', label: 'Curved Gaming Monitors', href: '/products?category=curved-gaming-monitors' },
+          { id: 'mobile-accessories', label: 'Mobile Accessories', href: '/products?category=mobile-accessories' },
+          { id: 'power-banks', label: 'Power Banks', href: '/products?category=power-banks' },
         ],
       },
     ],
     featured: {
-      title: 'Next-Gen Computing',
-      description: 'Explore ultra-efficient workstations and enterprise mobility solutions.',
-      href: '/categories/electronics/spotlight',
-      ctaText: 'Discover Spotlight',
+      title: 'Built for serious work',
+      description: 'Workstation-class ultrabooks from verified merchants.',
+      href: '/products?category=workstation-ultrabooks',
+      ctaText: 'Shop ultrabooks',
     },
   },
   {
     id: 'fashion',
-    label: 'Fashion & Apparel',
-    href: '/categories/fashion',
+    label: 'Fashion',
+    href: '/products?category=fashion',
     icon: 'shirt',
     columns: [
       {
-        id: 'mens-wear',
-        title: "Men's Apparel",
+        id: 'footwear',
+        title: 'Footwear',
         items: [
-          { id: 'mens-jackets', label: 'Outerwear & Coats', href: '/categories/mens-outerwear' },
-          { id: 'mens-tailoring', label: 'Suits & Tailoring', href: '/categories/mens-tailoring' },
-          { id: 'mens-casual', label: 'Shirts & Denim', href: '/categories/mens-casual' },
-        ],
-      },
-      {
-        id: 'womens-wear',
-        title: "Women's Collection",
-        items: [
-          { id: 'womens-dresses', label: 'Designer Dresses', href: '/categories/womens-dresses' },
-          {
-            id: 'womens-knitwear',
-            label: 'Knitwear & Sweaters',
-            href: '/categories/womens-knitwear',
-          },
-          { id: 'womens-shoes', label: 'Footwear & Boots', href: '/categories/womens-shoes' },
-        ],
-      },
-      {
-        id: 'accessories',
-        title: 'Bags & Accessories',
-        items: [
-          { id: 'leather-bags', label: 'Leather Bags & Totes', href: '/categories/leather-bags' },
-          { id: 'watches', label: 'Luxury Chronographs', href: '/categories/luxury-watches' },
-          { id: 'eyewear', label: 'Optics & Sunglasses', href: '/categories/eyewear' },
+          { id: 'mens-footwear', label: 'Men\'s Footwear', href: '/products?category=mens-footwear' },
+          { id: 'athletic-shoes', label: 'Athletic Shoes', href: '/products?category=athletic-shoes' },
+          { id: 'marathon-running-shoes', label: 'Marathon Running', href: '/products?category=marathon-running-shoes' },
         ],
       },
     ],
     featured: {
-      title: 'Curated Autumn Capsule',
-      description: 'Sustainably sourced tailoring and premium seasonal fabrics.',
-      href: '/categories/fashion/autumn',
-      ctaText: 'View Lookbook',
+      title: 'Run further',
+      description: 'Race-ready footwear for your next personal best.',
+      href: '/products?category=marathon-running-shoes',
+      ctaText: 'Shop running',
     },
   },
   {
     id: 'home-living',
-    label: 'Home, Living & Decor',
-    href: '/categories/home',
+    label: 'Home & Living',
+    href: '/products?category=home-living',
     icon: 'home',
     columns: [
       {
-        id: 'furniture',
-        title: 'Modern Furniture',
+        id: 'office',
+        title: 'Office',
         items: [
-          { id: 'sofas', label: 'Living Room Seating', href: '/categories/sofas' },
-          { id: 'dining', label: 'Dining Sets & Tables', href: '/categories/dining' },
-          { id: 'bedroom', label: 'Bedframes & Mattresses', href: '/categories/bedroom' },
-        ],
-      },
-      {
-        id: 'kitchen',
-        title: 'Culinary & Dining',
-        items: [
-          { id: 'cookware', label: 'Artisan Cookware', href: '/categories/cookware' },
-          { id: 'appliances', label: 'Countertop Appliances', href: '/categories/appliances' },
-          { id: 'tableware', label: 'Fine Ceramic Dinnerware', href: '/categories/tableware' },
+          { id: 'office-furniture', label: 'Office Furniture', href: '/products?category=office-furniture' },
+          { id: 'ergonomic-seating', label: 'Ergonomic Seating', href: '/products?category=ergonomic-seating' },
         ],
       },
     ],
-  },
-  {
-    id: 'beauty-wellness',
-    label: 'Beauty & Wellness',
-    href: '/categories/beauty',
-    icon: 'sparkles',
-    columns: [
-      {
-        id: 'skincare',
-        title: 'Advanced Skincare',
-        items: [
-          { id: 'serums', label: 'Targeted Serums & Peptides', href: '/categories/serums' },
-          { id: 'cleansers', label: 'Hydrating Cleansers', href: '/categories/cleansers' },
-          { id: 'sunscreen', label: 'Broad Spectrum SPF', href: '/categories/sunscreen' },
-        ],
-      },
-      {
-        id: 'wellness',
-        title: 'Wellness & Rituals',
-        items: [
-          {
-            id: 'aromatherapy',
-            label: 'Diffusers & Botanical Oils',
-            href: '/categories/aromatherapy',
-          },
-          {
-            id: 'supplements',
-            label: 'Clean Nutritional Supplements',
-            href: '/categories/supplements',
-          },
-        ],
-      },
-    ],
+    featured: {
+      title: 'Sit better',
+      description: 'Ergonomic seating for long days at the desk.',
+      href: '/products?category=ergonomic-seating',
+      ctaText: 'Shop seating',
+    },
   },
 ];
 
@@ -231,5 +165,5 @@ export const mobileBottomNavItems: MobileBottomNavItem[] = [
   { id: 'categories', label: 'Categories', href: '/categories', icon: 'categories' },
   { id: 'search', label: 'Search', href: '/search', icon: 'search' },
   { id: 'wishlist', label: 'Wishlist', href: '/wishlist', icon: 'wishlist' },
-  { id: 'cart', label: 'Cart', href: '/cart', icon: 'cart', badgeCount: 3 },
+  { id: 'cart', label: 'Cart', href: '/cart', icon: 'cart' },
 ];

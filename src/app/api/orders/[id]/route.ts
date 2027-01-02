@@ -1,8 +1,10 @@
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuth } from '@/server/auth/auth-middleware';
 import { getCustomerOrderById } from '@/server/customer/customer-service';
 import { transitionOrderLifecycle } from '@/server/commerce/order-lifecycle';
+import { hasPermission } from '@/domains/admin/utils/rbac';
+import type { AdminRole } from '@/domains/admin/types/admin';
 import { apiSuccess, handleApiError, NotFoundError, readJsonBody, ValidationError } from '@/server/security/http';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +22,24 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
   try {
     const auth = await requireAuth(request);
     const { id } = await context.params;
-    const isAdmin = auth.customer.role === 'admin';
+    // Reading other people's orders needs the orders permission, not just an admin account
+    const { customer } = auth;
+    const isAdmin =
+      customer.role === 'admin' &&
+      Boolean(customer.adminRole) &&
+      hasPermission(
+        {
+          id: customer.id,
+          email: customer.email,
+          name: customer.firstName,
+          role: customer.adminRole as AdminRole,
+          permissions: customer.adminPermissions,
+          isActive: customer.status === 'active',
+          lastLoginAt: customer.updatedAt,
+          createdAt: customer.createdAt,
+        },
+        'orders:read'
+      );
     const order = await getCustomerOrderById(auth.customer.id, decodeURIComponent(id), isAdmin);
 
     if (!order) {

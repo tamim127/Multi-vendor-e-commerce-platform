@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Foundation Smoke & Acceptance Suite', () => {
-  test('shell preview renders essential landmarks and skip-link', async ({ page }) => {
-    await page.goto('/shell-preview');
+  test('the shell renders essential landmarks and skip-link', async ({ page }) => {
+    await page.goto('/');
 
     // Skip to content exists
     const skipLink = page.getByRole('link', { name: /skip to main content/i });
@@ -22,14 +22,14 @@ test.describe('Foundation Smoke & Acceptance Suite', () => {
   });
 
   test('toggles document theme classes without hydration mismatch', async ({ page }) => {
-    await page.goto('/shell-preview');
+    await page.goto('/');
 
     const html = page.locator('html');
     await expect(html).toHaveClass(/light|dark/);
   });
 
   test('preserves valid document direction and language attribute', async ({ page }) => {
-    await page.goto('/shell-preview');
+    await page.goto('/');
 
     const html = page.locator('html');
     await expect(html).toHaveAttribute('dir', /ltr|rtl/);

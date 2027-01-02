@@ -1,22 +1,16 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
-import { AdminLayout, AdminGuard, AdminReturnsView } from '@/features/admin';
+import { AdminLayout, AdminReturnsView } from '@/features/admin';
 
 export const metadata: Metadata = {
-  title: 'Physical Returns | Admin Platform',
-  description:
-    'Manage physical customer product returns, inbound tracking, and warehouse inspection.',
+  title: 'Returns | Aureon Admin',
+  description: 'Decide return requests.',
 };
 
-export default function AdminReturnsPage(): React.JSX.Element {
+export default function Page(): React.JSX.Element {
   return (
-    <AdminGuard requiredPermission="refunds:read">
-      <AdminLayout
-        title="Physical Return Requests"
-        subtitle="Supervise physical package returns, inspection checkpoints, and restock authorization."
-      >
-        <AdminReturnsView />
-      </AdminLayout>
-    </AdminGuard>
+    <AdminLayout title="Returns" subtitle="Decide return requests.">
+      <AdminReturnsView />
+    </AdminLayout>
   );
 }

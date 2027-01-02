@@ -1,93 +1,115 @@
 import * as React from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ArrowRight, BadgeCheck, Star, Store } from 'lucide-react';
 import { AppShell } from '@/components/layout/shell/app-shell';
-import { MOCK_SELLERS } from '@/domains/catalog/fixtures/sellers.fixture';
-import { Store, Star, ShieldCheck, ArrowRight, Truck, CheckCircle2 } from 'lucide-react';
+import { Stagger } from '@/components/motion/reveal';
+import { Button } from '@/components/ui/button/button';
+import { EmptyState, PageHeader } from '@/components/ui/page/page';
+import { listStores } from '@/server/catalog/storefront-service';
+
+interface StoreRow {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  isVerified: boolean;
+  productCount: number;
+  rating: { average: number; count: number };
+}
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Verified Merchant Stores | Aureon Marketplace',
-  description: 'Discover verified independent sellers, global distributors, and flagship storefronts on Aureon.',
+  title: 'Stores | Aureon',
+  description: 'Browse the approved stores selling on Aureon.',
+  alternates: { canonical: '/stores' },
 };
 
-export default function StoresDirectoryPage(): React.JSX.Element {
+export default async function StoresPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; page?: string }>;
+}): Promise<React.JSX.Element> {
+  const sp = await searchParams;
+  const q = sp.q?.slice(0, 100) ?? '';
+  const page = Math.max(1, Number(sp.page) || 1);
+  const limit = 24;
+  const result = await listStores({ q, page, limit });
+  const stores = result.stores as unknown as StoreRow[];
+  const { total } = result;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const href = (n: number) => `/stores?${new URLSearchParams({ ...(q ? { q } : {}), page: String(n) })}`;
+
   return (
     <AppShell>
-      <div className="bg-slate-50 dark:bg-slate-50 dark:bg-[#070708] text-slate-900 dark:text-white min-h-screen transition-colors py-10 px-4 sm:px-8">
-        <div className="max-w-7xl mx-auto space-y-10">
-          {/* Header */}
-          <div className="border-b border-[#1E1E24] pb-8">
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-400/10 border border-emerald-400/20 px-3 py-1 text-xs font-bold text-emerald-300 mb-3">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>KYC Verified Seller Network</span>
-            </div>
-            <h1 className="text-3xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Verified Marketplace Stores
-            </h1>
-            <p className="mt-2 text-sm text-slate-600 dark:text-[#9CA3AF] max-w-2xl leading-relaxed">
-              Shop directly from certified multi-vendor stores. Each merchant undergoes stringent identity, business license, and fulfillment quality vetting.
-            </p>
-          </div>
-
-          {/* Stores Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {MOCK_SELLERS.map((seller) => (
-              <div
-                key={seller.id}
-                className="rounded-3xl border border-slate-200 dark:border-[#27272A] bg-gradient-to-b from-[#121216] to-[#0D0D10] p-6 shadow-xl flex flex-col justify-between hover:border-amber-400/40 transition-all group"
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <PageHeader
+          title="Stores"
+          description="Every store listed here has been approved to sell on Aureon."
+          breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Stores' }]}
+          actions={
+            <form action="/stores" className="flex gap-2">
+              <input
+                type="search"
+                name="q"
+                defaultValue={q}
+                aria-label="Search stores"
+                placeholder="Search stores"
+                className="h-10 w-52 rounded-full border border-border-default bg-surface px-4 text-sm text-fg-primary"
+              />
+              <Button type="submit">Search</Button>
+            </form>
+          }
+        />
+        {stores.length === 0 ? (
+          <EmptyState
+            icon={Store}
+            title="No stores found"
+            description={q ? `Nothing matches "${q}".` : 'No stores are listed yet.'}
+            action={q ? <Button asChild><Link href="/stores">Show all stores</Link></Button> : undefined}
+          />
+        ) : (
+          <Stagger className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {stores.map((s) => (
+              <Link
+                key={s.id}
+                href={`/store/${s.slug}`}
+                className="surface-card group flex flex-col gap-3 p-6 transition-all hover:-translate-y-1 hover:border-accent hover:shadow-lg"
               >
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold">
-                      <CheckCircle2 className="h-3 w-3" /> Verified Merchant
+                <span className="flex items-center justify-between gap-2">
+                  <span className="flex size-11 items-center justify-center rounded-2xl bg-accent/15 text-primary">
+                    <Store className="size-5" />
+                  </span>
+                  {s.isVerified && (
+                    <span className="flex items-center gap-1 text-xs font-semibold text-fg-secondary">
+                      <BadgeCheck className="size-4 text-success" /> Verified
                     </span>
-
-                    <div className="flex items-center gap-1 text-amber-400 text-xs font-bold">
-                      <Star className="h-3.5 w-3.5 fill-current" />
-                      <span>{seller.rating.average.toFixed(1)}</span>
-                      <span className="text-slate-500 dark:text-[#71717A] text-[10px]">({seller.rating.count})</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1E1E24] text-white font-bold text-lg border border-[#2B2B32] group-hover:border-amber-400/50 group-hover:scale-105 transition-all">
-                      <Store className="h-6 w-6 text-amber-400" />
-                    </div>
-                    <div>
-                      <h2 className="text-lg font-bold text-slate-900 dark:text-white group-hover:text-amber-400 transition-colors">
-                        {seller.name}
-                      </h2>
-                      <span className="text-xs text-slate-500 dark:text-[#71717A] font-mono">Store ID: {seller.id}</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 pt-4 border-t border-[#1E1E24] space-y-2 text-xs text-slate-600 dark:text-[#9CA3AF]">
-                    <div className="flex items-center justify-between">
-                      <span>Fulfillment Mode:</span>
-                      <span className="font-semibold text-white flex items-center gap-1">
-                        <Truck className="h-3 w-3 text-amber-400" /> Aureon Express
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Handling Time:</span>
-                      <span className="font-semibold text-white">Within 24 Hours</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-4 border-t border-[#1E1E24]">
-                  <Link
-                    href={`/store/${seller.slug}`}
-                    className="flex items-center justify-center gap-2 w-full rounded-xl bg-slate-100 dark:bg-[#18181B] hover:bg-amber-400 hover:text-slate-950 text-white font-bold text-xs py-2.5 border border-slate-200 dark:border-[#27272A] transition-all"
-                  >
-                    <span>Visit Official Storefront</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              </div>
+                  )}
+                </span>
+                <h2 className="text-lg font-semibold text-fg-primary group-hover:text-primary">{s.name}</h2>
+                <p className="line-clamp-2 text-sm text-fg-muted">{s.tagline || s.description}</p>
+                <span className="mt-auto flex items-center justify-between border-t border-border-subtle pt-3 text-xs text-fg-secondary">
+                  <span>{s.productCount} products</span>
+                  {s.rating.count > 0 && (
+                    <span className="flex items-center gap-1">
+                      <Star className="size-3.5 text-primary" /> {s.rating.average.toFixed(1)}
+                    </span>
+                  )}
+                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-1 rtl:rotate-180" />
+                </span>
+              </Link>
             ))}
-          </div>
-        </div>
+          </Stagger>
+        )}
+        {pages > 1 && (
+          <nav aria-label="Pagination" className="mt-8 flex items-center justify-center gap-4 text-sm">
+            {page > 1 && <Link className="font-semibold text-primary" href={href(page - 1)}>Previous</Link>}
+            <span className="text-fg-muted">Page {page} of {pages}</span>
+            {page < pages && <Link className="font-semibold text-primary" href={href(page + 1)}>Next</Link>}
+          </nav>
+        )}
       </div>
     </AppShell>
   );

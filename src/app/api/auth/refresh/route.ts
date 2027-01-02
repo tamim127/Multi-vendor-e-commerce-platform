@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
     });
 
-    attachAuthCookies(response, rotated.sessionToken, rotated.csrfToken, rotated.expiresIn);
+    attachAuthCookies(response, rotated.sessionToken, rotated.csrfToken, rotated.expiresIn, request);
     response.headers.set('Cache-Control', 'no-store');
     return applySecurityHeaders(response);
   } catch (error) {

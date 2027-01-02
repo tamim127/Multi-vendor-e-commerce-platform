@@ -10,7 +10,7 @@
 'use client';
 
 import * as React from 'react';
-import { Store, Check, Info, Star } from 'lucide-react';
+import { Store, Check, Star } from 'lucide-react';
 import { formatMoneyMinor } from '@/domains/catalog/utils/money';
 import type { SellerOffer } from '@/domains/catalog/types/seller-offer';
 import { useI18n } from '@/lib/i18n';
@@ -94,7 +94,7 @@ export function PdpSellerOffers({
 
                 <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
                   <span className="flex items-center gap-1">
-                    <Star className="size-3 fill-amber-400 text-amber-400" />
+                    <Star className="size-3 fill-amber-400 text-primary" />
                     <span className="font-medium text-fg-primary">
                       {offer.seller.rating.average.toFixed(1)}
                     </span>
@@ -136,7 +136,7 @@ export function PdpSellerOffers({
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-primary text-white shadow-xs'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'border border-border-default bg-surface text-fg-primary hover:bg-surface-elevated'
                   }`}
                 >
@@ -153,12 +153,6 @@ export function PdpSellerOffers({
             </div>
           );
         })}
-      </div>
-
-      {/* Prominent Demonstration Disclaimer */}
-      <div className="flex items-start gap-2 rounded-md bg-surface-subtle p-2.5 text-2xs text-fg-muted leading-relaxed">
-        <Info className="size-3.5 text-fg-subtle shrink-0 mt-0.5" />
-        <p>{t('pdp.sellerDisclaimer')}</p>
       </div>
     </div>
   );

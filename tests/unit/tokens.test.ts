@@ -60,7 +60,7 @@ describe('Phase 1B Design Token Architecture Suite', () => {
       expect(semanticCss).toMatch(/--color-bg-canvas:\s*var\(--primitive-neutral-50\)/);
       expect(semanticCss).toMatch(/--color-bg-surface:\s*var\(--primitive-neutral-0\)/);
       expect(semanticCss).toMatch(/--color-fg-primary:\s*var\(--primitive-neutral-900\)/);
-      expect(semanticCss).toMatch(/--color-primary:\s*var\(--primitive-indigo-600\)/);
+      expect(semanticCss).toMatch(/--color-primary:\s*var\(--primitive-amber-700\)/);
       expect(semanticCss).toMatch(/--color-accent:\s*var\(--primitive-amber-500\)/);
       expect(semanticCss).toMatch(/--color-success:\s*var\(--primitive-emerald-500\)/);
       expect(semanticCss).toMatch(/--color-destructive:\s*var\(--primitive-crimson-500\)/);
